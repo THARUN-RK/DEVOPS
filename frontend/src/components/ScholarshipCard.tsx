@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, Bookmark, Calendar, Check, CheckCircle2, MapPin } from 'lucide-react'
 import type { Scholarship } from '../lib/types'
 import { extractErrorMessage, formatDate, formatINR, getDeadlineMeta } from '../lib/format'
@@ -21,6 +21,7 @@ export function ScholarshipCard({
   const { user, savedIds, toggleSave } = useAuth()
   const { showToast } = useToast()
   const navigate = useNavigate()
+  const location = useLocation()
   const [busy, setBusy] = useState(false)
 
   const isSaved = savedIds.has(scholarship.id)
@@ -37,7 +38,7 @@ export function ScholarshipCard({
   const handleSave = async () => {
     if (!user) {
       showToast('Please sign in to save scholarships.', 'info')
-      navigate('/login')
+      navigate('/login', { state: { from: location.pathname + location.search } })
       return
     }
     setBusy(true)

@@ -50,7 +50,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           state: state.trim() || null,
         })
         showToast(`Account created! Welcome, ${user.full_name.split(' ')[0]}.`, 'success')
-        navigate('/dashboard', { replace: true })
+        navigate(redirectTo, { replace: true })
       }
     } catch (err) {
       setError(extractErrorMessage(err, isLogin ? 'Sign in failed.' : 'Registration failed.'))
@@ -112,14 +112,22 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             {isLogin ? (
               <>
                 New here?{' '}
-                <Link to="/register" className="font-bold text-blue-600 hover:underline">
+                <Link
+                  to="/register"
+                  state={location.state}
+                  className="font-bold text-blue-600 hover:underline"
+                >
                   Create an account
                 </Link>
               </>
             ) : (
               <>
                 Already registered?{' '}
-                <Link to="/login" className="font-bold text-blue-600 hover:underline">
+                <Link
+                  to="/login"
+                  state={location.state}
+                  className="font-bold text-blue-600 hover:underline"
+                >
                   Log in instead
                 </Link>
               </>

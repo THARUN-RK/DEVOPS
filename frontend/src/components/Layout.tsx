@@ -14,7 +14,7 @@ import {
 import { useAuth } from './AuthContext'
 
 export function Layout({ children }: { children: ReactNode }) {
-  const { user, logout } = useAuth()
+  const { user, logout, savedIds } = useAuth()
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
 
@@ -59,6 +59,11 @@ export function Layout({ children }: { children: ReactNode }) {
               <>
                 <NavLink to="/saved" className={navLinkClass}>
                   Saved
+                  {savedIds.size > 0 && (
+                    <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">
+                      {savedIds.size}
+                    </span>
+                  )}
                 </NavLink>
                 <NavLink to="/applications" className={navLinkClass}>
                   Applications

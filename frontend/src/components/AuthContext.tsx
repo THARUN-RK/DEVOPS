@@ -18,7 +18,7 @@ interface AuthContextValue {
   register: (payload: Record<string, unknown>) => Promise<User>
   logout: () => void
   refreshSaved: () => Promise<void>
-  toggleSave: (scholarshipId: number) => Promise<'saved' | 'removed'>
+  toggleSave: (scholarshipId: number, knownSaved?: boolean) => Promise<'saved' | 'removed'>
   updateUserName: (name: string) => void
 }
 
@@ -140,8 +140,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const toggleSave = useCallback(
-    async (scholarshipId: number): Promise<'saved' | 'removed'> => {
-      const isCurrentlySaved = savedIds.has(scholarshipId)
+    async (scholarshipId: number, knownSaved?: boolean): Promise<'saved' | 'removed'> => {
+      const isCurrentlySaved = knownSaved !== undefined ? knownSaved : savedIds.has(scholarshipId)
       if (isCurrentlySaved) {
         await api.delete(`/api/saved/${scholarshipId}`)
         setSavedIds((prev) => {
