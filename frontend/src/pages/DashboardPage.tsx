@@ -22,7 +22,11 @@ import {
   UserRound,
 } from 'lucide-react'
 import { api } from '../lib/api'
-import type { StudentDashboard, StudentProfile } from '../lib/types'
+import {
+  SCHOLARSHIP_CATEGORIES,
+  type StudentDashboard,
+  type StudentProfile,
+} from '../lib/types'
 import { extractErrorMessage, formatDate, formatINR, getDeadlineMeta } from '../lib/format'
 import { useAuth } from '../components/AuthContext'
 import { useToast } from '../components/ToastContext'
@@ -50,6 +54,7 @@ export function DashboardPage() {
   const [annualIncome, setAnnualIncome] = useState('')
   const [academicPercentage, setAcademicPercentage] = useState('')
   const [category, setCategory] = useState('')
+  const [gender, setGender] = useState('')
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -75,6 +80,7 @@ export function DashboardPage() {
           : '',
       )
       setCategory(profRes.data.scholarship_category || '')
+      setGender(profRes.data.gender || '')
     } catch (err) {
       showToast(extractErrorMessage(err, 'Could not load dashboard.'), 'error')
     } finally {
@@ -100,6 +106,7 @@ export function DashboardPage() {
         annual_income: annualIncome ? Number(annualIncome) : null,
         academic_percentage: academicPercentage ? Number(academicPercentage) : null,
         scholarship_category: category.trim() || null,
+        gender: gender || null,
       }
       const { data } = await api.put<StudentProfile>('/api/student/profile', payload)
       setProfile(data)
@@ -355,7 +362,7 @@ export function DashboardPage() {
                   Recommended for your profile
                 </h2>
                 <p className="text-sm text-slate-500">
-                  Ranked by eligibility match and nearest deadline
+                  Rule-based ranking comparing your qualifications against published criteria
                 </p>
               </div>
               <Link
@@ -367,10 +374,40 @@ export function DashboardPage() {
             </div>
             <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {dashboard.recommended.map((s) => (
-                <ScholarshipCard key={s.id} scholarship={s} hint={s.eligibility_hint} />
+                <ScholarshipCard
+                  key={s.id}
+                  scholarship={s}
+                  hint={s.eligibility_hint}
+                  matchReasons={s.match_reasons}
+                />
               ))}
             </div>
           </section>
+
+          {/* Recently Added */}
+          {dashboard.recent && dashboard.recent.length > 0 && (
+            <section>
+              <div className="flex items-end justify-between">
+                <div>
+                  <h2 className="text-2xl font-extrabold text-slate-900">
+                    Recently added scholarships
+                  </h2>
+                  <p className="text-sm text-slate-500">Newest entries in the database</p>
+                </div>
+                <Link
+                  to="/scholarships?sort=newest"
+                  className="inline-flex items-center gap-1 text-sm font-bold text-blue-600 hover:underline"
+                >
+                  View newest <ArrowRight className="h-4 w-4" />
+                </Link>
+              </div>
+              <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {dashboard.recent.map((s) => (
+                  <ScholarshipCard key={s.id} scholarship={s} />
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       )}
 
@@ -481,14 +518,33 @@ export function DashboardPage() {
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
               />
             </label>
-            <label className="block text-xs font-semibold text-slate-600 sm:col-span-2">
+            <label className="block text-xs font-semibold text-slate-600">
               Scholarship Category
-              <input
+              <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                placeholder="e.g. Merit, Need-based, Minority, First-Gen"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-              />
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+              >
+                <option value="">Select category</option>
+                {SCHOLARSHIP_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-semibold text-slate-600">
+              Gender <span className="font-normal text-slate-400">(optional)</span>
+              <select
+                value={gender}
+                onChange={(e) => setGender(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+              >
+                <option value="">Skip / Not specified</option>
+                <option value="Female">Female</option>
+                <option value="Male">Male</option>
+                <option value="Other">Other</option>
+              </select>
             </label>
           </div>
           <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">

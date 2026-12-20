@@ -2,25 +2,35 @@ import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, RotateCcw, Search, SlidersHorizontal } from 'lucide-react'
 import { api } from '../lib/api'
-import type { FilterOptions, ScholarshipListResponse } from '../lib/types'
+import {
+  SCHOLARSHIP_CATEGORIES,
+  type FilterOptions,
+  type ScholarshipListResponse,
+} from '../lib/types'
 import { extractErrorMessage } from '../lib/format'
 import { ScholarshipCard } from '../components/ScholarshipCard'
 
 export function ScholarshipsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [q, setQ] = useState(searchParams.get('q') || '')
+  const [providerType, setProviderType] = useState(searchParams.get('provider_type') || '')
   const [stateFilter, setStateFilter] = useState(searchParams.get('state') || '')
   const [educationLevel, setEducationLevel] = useState(searchParams.get('education_level') || '')
   const [course, setCourse] = useState(searchParams.get('course') || '')
+  const [category, setCategory] = useState(searchParams.get('category') || '')
   const [minAmount, setMinAmount] = useState(searchParams.get('min_amount') || '')
+  const [maxIncome, setMaxIncome] = useState(searchParams.get('max_income') || '')
   const [upcomingOnly, setUpcomingOnly] = useState(searchParams.get('upcoming_only') === 'true')
   const [sort, setSort] = useState(searchParams.get('sort') || 'deadline')
   const [page, setPage] = useState(Number(searchParams.get('page') || 1))
 
   const [options, setOptions] = useState<FilterOptions>({
+    provider_types: ['Government', 'Private'],
     education_levels: [],
     states: [],
     courses: [],
+    categories: SCHOLARSHIP_CATEGORIES,
+    official_sources: [],
   })
   const [data, setData] = useState<ScholarshipListResponse>({
     items: [],
@@ -48,10 +58,13 @@ export function ScholarshipsPage() {
         page_size: 9,
       }
       if (q.trim()) params.q = q.trim()
+      if (providerType) params.provider_type = providerType
       if (stateFilter) params.state = stateFilter
       if (educationLevel) params.education_level = educationLevel
       if (course) params.course = course
+      if (category) params.category = category
       if (minAmount) params.min_amount = Number(minAmount)
+      if (maxIncome) params.max_income = Number(maxIncome)
       if (upcomingOnly) params.upcoming_only = true
 
       const res = await api.get<ScholarshipListResponse>('/api/scholarships', { params })
@@ -61,7 +74,19 @@ export function ScholarshipsPage() {
     } finally {
       setLoading(false)
     }
-  }, [q, stateFilter, educationLevel, course, minAmount, upcomingOnly, sort, page])
+  }, [
+    q,
+    providerType,
+    stateFilter,
+    educationLevel,
+    course,
+    category,
+    minAmount,
+    maxIncome,
+    upcomingOnly,
+    sort,
+    page,
+  ])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -73,22 +98,41 @@ export function ScholarshipsPage() {
   useEffect(() => {
     const next = new URLSearchParams()
     if (q.trim()) next.set('q', q.trim())
+    if (providerType) next.set('provider_type', providerType)
     if (stateFilter) next.set('state', stateFilter)
     if (educationLevel) next.set('education_level', educationLevel)
     if (course) next.set('course', course)
+    if (category) next.set('category', category)
     if (minAmount) next.set('min_amount', minAmount)
+    if (maxIncome) next.set('max_income', maxIncome)
     if (upcomingOnly) next.set('upcoming_only', 'true')
     if (sort !== 'deadline') next.set('sort', sort)
     if (page > 1) next.set('page', String(page))
     setSearchParams(next, { replace: true })
-  }, [q, stateFilter, educationLevel, course, minAmount, upcomingOnly, sort, page, setSearchParams])
+  }, [
+    q,
+    providerType,
+    stateFilter,
+    educationLevel,
+    course,
+    category,
+    minAmount,
+    maxIncome,
+    upcomingOnly,
+    sort,
+    page,
+    setSearchParams,
+  ])
 
   const resetFilters = () => {
     setQ('')
+    setProviderType('')
     setStateFilter('')
     setEducationLevel('')
     setCourse('')
+    setCategory('')
     setMinAmount('')
+    setMaxIncome('')
     setUpcomingOnly(false)
     setSort('deadline')
     setPage(1)
@@ -96,7 +140,15 @@ export function ScholarshipsPage() {
 
   const totalPages = Math.max(1, Math.ceil(data.total / data.page_size))
   const hasActiveFilters = Boolean(
-    q || stateFilter || educationLevel || course || minAmount || upcomingOnly,
+    q ||
+      providerType ||
+      stateFilter ||
+      educationLevel ||
+      course ||
+      category ||
+      minAmount ||
+      maxIncome ||
+      upcomingOnly,
   )
 
   return (
@@ -109,13 +161,34 @@ export function ScholarshipsPage() {
           Find scholarships that fit your goals
         </h1>
         <p className="mt-2 max-w-2xl text-sm text-blue-100 sm:text-base">
-          Search across live database records by keyword, state, education level, course, award
-          amount, and deadline.
+          Filter Government and Private scholarships across live PostgreSQL records by education
+          level, course, state, category, family income, award amount, and deadline.
         </p>
       </div>
 
+      {/* Quick Provider Type Toggle */}
+      <div className="mt-6 flex flex-wrap gap-2">
+        {['', 'Government', 'Private'].map((type) => (
+          <button
+            key={type || 'all'}
+            type="button"
+            onClick={() => {
+              setProviderType(type)
+              setPage(1)
+            }}
+            className={`rounded-full px-4 py-2 text-xs font-bold transition ${
+              providerType === type
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            {type || 'All Sources (Gov + Private)'}
+          </button>
+        ))}
+      </div>
+
       {/* Filter Panel */}
-      <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <SlidersHorizontal className="h-4 w-4 text-blue-600" />
@@ -141,7 +214,7 @@ export function ScholarshipsPage() {
                 setQ(e.target.value)
                 setPage(1)
               }}
-              placeholder="Search scholarship title, provider, or keyword..."
+              placeholder="Search scholarship title, provider, portal, or keyword..."
               className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-4 pl-10 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:outline-none"
             />
           </div>
@@ -197,6 +270,37 @@ export function ScholarshipsPage() {
             ))}
           </select>
 
+          <select
+            value={category}
+            onChange={(e) => {
+              setCategory(e.target.value)
+              setPage(1)
+            }}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
+          >
+            <option value="">All categories</option>
+            {(options.categories.length > 0 ? options.categories : SCHOLARSHIP_CATEGORIES).map(
+              (cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ),
+            )}
+          </select>
+
+          <input
+            type="number"
+            min={0}
+            step={50000}
+            value={maxIncome}
+            onChange={(e) => {
+              setMaxIncome(e.target.value)
+              setPage(1)
+            }}
+            placeholder="Your family income (INR)"
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
+          />
+
           <input
             type="number"
             min={0}
@@ -216,7 +320,7 @@ export function ScholarshipsPage() {
               setSort(e.target.value)
               setPage(1)
             }}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none md:col-span-2 lg:col-span-2"
           >
             <option value="deadline">Sort: Nearest deadline</option>
             <option value="amount">Sort: Highest award</option>
@@ -224,7 +328,7 @@ export function ScholarshipsPage() {
             <option value="newest">Sort: Recently added</option>
           </select>
 
-          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-700">
+          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-700 md:col-span-2 lg:col-span-2">
             <input
               type="checkbox"
               checked={upcomingOnly}
@@ -239,7 +343,6 @@ export function ScholarshipsPage() {
         </div>
       </section>
 
-      {/* Results Header */}
       <div className="mt-6 flex items-center justify-between text-sm text-slate-600">
         <p>
           Showing <span className="font-bold text-slate-900">{data.items.length}</span> of{' '}
@@ -286,7 +389,6 @@ export function ScholarshipsPage() {
         </div>
       )}
 
-      {/* Pagination */}
       {totalPages > 1 && (
         <div className="mt-10 flex items-center justify-center gap-2">
           <button

@@ -35,7 +35,7 @@ export function ScholarshipDetailPage() {
   const [error, setError] = useState('')
   const [savingBookmark, setSavingBookmark] = useState(false)
 
-  const [appStatus, setAppStatus] = useState<ApplicationStatus>('Preparing')
+  const [appStatus, setAppStatus] = useState<ApplicationStatus>('Planning to Apply')
   const [appDate, setAppDate] = useState('')
   const [appNotes, setAppNotes] = useState('')
   const [submittingApp, setSubmittingApp] = useState(false)
@@ -157,10 +157,16 @@ export function ScholarshipDetailPage() {
         <article className="space-y-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 lg:col-span-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge label={s.provider_type || 'Government'} />
               <StatusBadge label={s.verification_status} />
               <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
                 {s.education_level}
               </span>
+              {s.eligible_gender && s.eligible_gender !== 'All' && (
+                <span className="rounded-full border border-violet-200 bg-violet-50 px-2.5 py-0.5 text-xs font-semibold text-violet-700">
+                  {s.eligible_gender} applicants
+                </span>
+              )}
               {s.featured && (
                 <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
                   Featured
@@ -170,7 +176,10 @@ export function ScholarshipDetailPage() {
             <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
               {s.title}
             </h1>
-            <p className="mt-2 text-base font-medium text-slate-600">{s.organization}</p>
+            <p className="mt-2 text-base font-medium text-slate-600">
+              {s.organization}
+              {s.official_source ? ` · Source: ${s.official_source}` : ''}
+            </p>
           </div>
 
           <div className="grid gap-3 rounded-2xl bg-slate-50 p-4 sm:grid-cols-3">
@@ -226,6 +235,22 @@ export function ScholarshipDetailPage() {
                 </p>
                 <p className="mt-1 text-base font-bold text-slate-900">
                   {s.minimum_percentage != null ? `${s.minimum_percentage}%` : 'No minimum listed'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 p-3.5">
+                <p className="text-xs font-semibold text-slate-500 uppercase">
+                  Eligible Categories
+                </p>
+                <p className="mt-1 text-base font-bold text-slate-900">
+                  {s.eligible_categories || 'All categories'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 p-3.5">
+                <p className="text-xs font-semibold text-slate-500 uppercase">
+                  Published Gender Criteria
+                </p>
+                <p className="mt-1 text-base font-bold text-slate-900">
+                  {s.eligible_gender && s.eligible_gender !== 'All' ? s.eligible_gender : 'All genders'}
                 </p>
               </div>
             </div>

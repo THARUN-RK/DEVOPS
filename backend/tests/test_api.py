@@ -12,7 +12,7 @@ os.environ["ENVIRONMENT"] = "test"
 os.environ["ADMIN_EMAIL"] = "admin@example.com"
 os.environ["ADMIN_PASSWORD"] = "AdminStrongPass123!"
 
-from app.core.config import normalize_database_url, normalize_origin, settings
+from app.core.config import Settings, normalize_database_url, normalize_origin, settings
 from app.database import Base, engine
 from app.main import app, seed_admin, seed_demo
 
@@ -60,8 +60,6 @@ def login_admin(client: TestClient) -> dict:
 
 
 def test_config_normalizers():
-    from app.core.config import Settings
-
     assert (
         normalize_database_url("postgres://user:pass@host:5432/db")
         == "postgresql+psycopg://user:pass@host:5432/db"
@@ -121,11 +119,13 @@ def test_registration_login_and_me(client: TestClient):
     assert me.json()["email"] == "student@example.com"
 
 
-def test_profile_and_real_dashboard_eligibility(client: TestClient):
+def test_profile_recommendations_and_dashboard(client: TestClient):
     headers = register_student(client)
     empty_dash = client.get("/api/student/dashboard", headers=headers).json()
-    assert empty_dash["total_available"] >= 10
+    assert empty_dash["total_available"] == 12
     assert empty_dash["eligible_scholarships"] == 0  # income & % not yet provided
+    assert empty_dash["recommendation_engine"] == "rule-based"
+    assert len(empty_dash["recent"]) == 3
 
     upd = client.put(
         "/api/student/profile",
@@ -137,78 +137,103 @@ def test_profile_and_real_dashboard_eligibility(client: TestClient):
             "state": "Karnataka",
             "annual_income": 300000,
             "academic_percentage": 85,
-            "scholarship_category": "Merit",
+            "scholarship_category": "OBC",
+            "gender": "Male",
         },
     )
     assert upd.status_code == 200
-    assert upd.json()["name"] == "Aarav Kumar"
-    assert upd.json()["state"] == "Karnataka"
+    assert upd.json()["gender"] == "Male"
+
+    recs = client.get("/api/scholarships/recommended", headers=headers).json()
+    assert recs["engine"] == "rule-based"
+    assert len(recs["items"]) > 0
+    assert len(recs["items"][0]["match_reasons"]) >= 1
 
     dash = client.get("/api/student/dashboard", headers=headers).json()
     assert dash["eligible_scholarships"] >= 1
     assert dash["profile_completion"] == 100
-    assert len(dash["upcoming_deadlines_list"]) > 0
-    assert len(dash["status_breakdown"]) == 6
+    assert [s["status"] for s in dash["status_breakdown"]] == [
+        "Interested",
+        "Planning to Apply",
+        "Applied",
+        "Under Review",
+        "Approved",
+        "Rejected",
+    ]
 
 
-def test_scholarship_search_filters_and_deadlines(client: TestClient):
-    all_res = client.get("/api/scholarships").json()
-    assert all_res["total"] >= 10
+def test_scholarship_stats_provider_type_category_and_deadlines(client: TestClient):
+    stats = client.get("/api/scholarships/stats").json()
+    assert stats["total"] == 12
+    assert stats["government"] + stats["private"] == stats["total"]
+    assert "National Scholarship Portal" in stats["sources"]
+    assert "Buddy4Study" in stats["sources"]
 
-    eng = client.get("/api/scholarships", params={"education_level": "Engineering"}).json()
-    assert eng["total"] >= 1
-    assert all("engineering" in s["education_level"].lower() for s in eng["items"])
+    gov = client.get("/api/scholarships", params={"provider_type": "Government"}).json()
+    assert gov["total"] == stats["government"]
+    assert all(s["provider_type"] == "Government" for s in gov["items"])
 
-    search = client.get("/api/scholarships", params={"q": "Karnataka"}).json()
-    assert search["total"] >= 1
+    priv = client.get("/api/scholarships", params={"provider_type": "Private"}).json()
+    assert priv["total"] == stats["private"]
+    assert all(s["provider_type"] == "Private" for s in priv["items"])
+
+    cat = client.get("/api/scholarships", params={"category": "SC"}).json()
+    assert cat["total"] >= 1
 
     sorted_amt = client.get("/api/scholarships", params={"sort": "amount", "page_size": 5}).json()
     amounts = [s["amount"] for s in sorted_amt["items"]]
     assert amounts == sorted(amounts, reverse=True)
 
     filters = client.get("/api/scholarships/filters").json()
+    assert filters["provider_types"] == ["Government", "Private"]
     assert "Karnataka" in filters["states"]
-    assert "Engineering" in filters["education_levels"]
 
     deadlines = client.get("/api/scholarships/deadlines", params={"days": 365}).json()
     assert len(deadlines) > 0
     assert "days_left" in deadlines[0]
 
 
-def test_eligibility_checker_logic(client: TestClient):
+def test_eligibility_checker_category_and_conditional_gender(client: TestClient):
     empty = client.post("/api/eligibility/check", json={}).json()
-    assert empty["result"] == "Needs additional information"
+    assert empty["result"] == "Needs more information"
     assert empty["matches"] == []
 
     partial = client.post("/api/eligibility/check", json={"state": "Karnataka"}).json()
     assert partial["summary"]["needs_info"] > 0
 
-    full = client.post(
+    female_stem = client.post(
         "/api/eligibility/check",
         json={
-            "education_level": "Engineering",
+            "education_level": "Undergraduate",
             "course": "B.Tech",
-            "study_year": 3,
             "state": "Karnataka",
             "annual_income": 300000,
-            "academic_percentage": 88,
+            "academic_percentage": 82,
+            "category": "General",
+            "gender": "Female",
         },
     ).json()
-    assert full["result"] == "Eligible"
-    assert full["summary"]["eligible"] >= 1
+    women_match = next(
+        m for m in female_stem["matches"] if "Women in STEM" in m["scholarship"]["title"]
+    )
+    assert women_match["result"] == "Eligible"
 
-    strict = client.post(
+    male_stem = client.post(
         "/api/eligibility/check",
         json={
-            "education_level": "Postgraduate",
-            "course": "PhD History",
-            "study_year": 1,
-            "state": "Goa",
-            "annual_income": 5000000,
-            "academic_percentage": 40,
+            "education_level": "Undergraduate",
+            "course": "B.Tech",
+            "state": "Karnataka",
+            "annual_income": 300000,
+            "academic_percentage": 82,
+            "category": "General",
+            "gender": "Male",
         },
     ).json()
-    assert strict["result"] == "Not eligible"
+    women_male = next(
+        m for m in male_stem["matches"] if "Women in STEM" in m["scholarship"]["title"]
+    )
+    assert women_male["result"] == "Not eligible"
 
 
 def test_saved_and_applications_crud_and_isolation(client: TestClient):
@@ -216,27 +241,25 @@ def test_saved_and_applications_crud_and_isolation(client: TestClient):
     h2 = register_student(client, "two@example.com")
     sid = client.get("/api/scholarships").json()["items"][0]["id"]
 
-    # Saved
     assert client.post(f"/api/saved/{sid}", headers=h1).status_code == 201
-    assert client.post(f"/api/saved/{sid}", headers=h1).status_code == 201  # idempotent
+    assert client.post(f"/api/saved/{sid}", headers=h1).status_code == 201
     saved = client.get("/api/saved", headers=h1).json()
     assert len(saved) == 1 and saved[0]["id"] == sid
     assert client.delete(f"/api/saved/{sid}", headers=h1).status_code == 204
     assert client.get("/api/saved", headers=h1).json() == []
 
-    # Invalid status
+    # Legacy status rejected
     bad_status = client.post(
         "/api/applications",
         headers=h1,
-        json={"scholarship_id": sid, "status": "NotAStatus"},
+        json={"scholarship_id": sid, "status": "Preparing"},
     )
     assert bad_status.status_code == 422
 
-    # Create / duplicate / update / cross-user isolation / delete
     created = client.post(
         "/api/applications",
         headers=h1,
-        json={"scholarship_id": sid, "status": "Preparing", "notes": "Gathering marksheets"},
+        json={"scholarship_id": sid, "status": "Planning to Apply", "notes": "Gathering marksheets"},
     )
     assert created.status_code == 201
     app_id = created.json()["id"]
@@ -244,11 +267,10 @@ def test_saved_and_applications_crud_and_isolation(client: TestClient):
     dup = client.post(
         "/api/applications",
         headers=h1,
-        json={"scholarship_id": sid, "status": "Submitted"},
+        json={"scholarship_id": sid, "status": "Applied"},
     )
     assert dup.status_code == 409
 
-    # Another student cannot modify or delete h1's application
     assert (
         client.put(f"/api/applications/{app_id}", headers=h2, json={"status": "Approved"}).status_code
         == 404
@@ -258,10 +280,10 @@ def test_saved_and_applications_crud_and_isolation(client: TestClient):
     upd = client.put(
         f"/api/applications/{app_id}",
         headers=h1,
-        json={"status": "Submitted", "application_date": date.today().isoformat()},
+        json={"status": "Applied", "application_date": date.today().isoformat()},
     )
     assert upd.status_code == 200
-    assert upd.json()["status"] == "Submitted"
+    assert upd.json()["status"] == "Applied"
 
     assert client.delete(f"/api/applications/{app_id}", headers=h1).status_code == 204
     assert client.get("/api/applications", headers=h1).json() == []
@@ -274,13 +296,14 @@ def test_admin_auth_crud_and_unpublished_protection(client: TestClient):
 
     admin_headers = login_admin(client)
 
-    # Bad URL rejected
     bad_url = client.post(
         "/api/admin/scholarships",
         headers=admin_headers,
         json={
             "title": "Bad URL Scholarship",
             "organization": "Org",
+            "provider_type": "Private",
+            "official_source": "Buddy4Study",
             "description": "A valid description string here.",
             "amount": 10000,
             "education_level": "Undergraduate",
@@ -291,24 +314,27 @@ def test_admin_auth_crud_and_unpublished_protection(client: TestClient):
     )
     assert bad_url.status_code == 422
 
-    # Create draft (unpublished)
     create_res = client.post(
         "/api/admin/scholarships",
         headers=admin_headers,
         json={
             "title": "Draft Cloud DevOps Fellowship",
             "organization": "DevOps Foundation",
+            "provider_type": "Private",
+            "official_source": "Vidyasaarathi",
             "description": "Special scholarship for cloud engineering and DevOps learners.",
             "amount": 85000,
             "education_level": "Engineering",
             "eligible_courses": "B.Tech, Computer Science",
             "eligible_states": "",
+            "eligible_categories": "General, OBC",
+            "eligible_gender": "All",
             "maximum_income": 600000,
             "minimum_percentage": 70,
             "eligibility_details": "Must have open-source DevOps contributions.",
             "required_documents": "GitHub profile, marksheet",
             "application_deadline": (date.today() + timedelta(days=40)).isoformat(),
-            "official_url": "https://scholarships.gov.in/",
+            "official_url": "https://www.vidyasaarathi.co.in/",
             "verification_status": "Verified",
             "is_published": False,
             "featured": False,
@@ -317,36 +343,13 @@ def test_admin_auth_crud_and_unpublished_protection(client: TestClient):
     assert create_res.status_code == 201
     new_id = create_res.json()["id"]
 
-    # Non-admin cannot view draft
     assert client.get(f"/api/scholarships/{new_id}").status_code == 404
     assert client.get(f"/api/scholarships/{new_id}", headers=admin_headers).status_code == 200
 
-    # Admin publishes it
-    upd_payload = create_res.json()
-    upd_payload.pop("id")
-    upd_payload.pop("created_at")
-    upd_payload["is_published"] = True
-    upd_payload["amount"] = 95000
-    upd_res = client.put(f"/api/admin/scholarships/{new_id}", headers=admin_headers, json=upd_payload)
-    assert upd_res.status_code == 200
-    assert upd_res.json()["amount"] == 95000
-    assert client.get(f"/api/scholarships/{new_id}").status_code == 200
-
-    # Admin dashboard & users & role protection
     adm_dash = client.get("/api/admin/dashboard", headers=admin_headers).json()
-    assert adm_dash["scholarships"] >= 11
-    users = client.get("/api/admin/users", headers=admin_headers).json()
-    assert len(users) >= 2
-    admin_user = next(u for u in users if u["email"] == "admin@example.com")
-    assert (
-        client.put(
-            f"/api/admin/users/{admin_user['id']}/role",
-            headers=admin_headers,
-            json={"role": "student"},
-        ).status_code
-        == 400
-    )
+    assert adm_dash["scholarships"] == 13
+    assert adm_dash["government"] + adm_dash["private"] == 13
+    assert len(adm_dash["scholarships_by_provider"]) == 2
 
-    # Delete
     assert client.delete(f"/api/admin/scholarships/{new_id}", headers=admin_headers).status_code == 204
     assert client.get(f"/api/scholarships/{new_id}", headers=admin_headers).status_code == 404

@@ -11,6 +11,7 @@ from .core.security import create_access_token, decode_access_token, hash_passwo
 from .database import get_db
 from .models import Application, SavedScholarship, Scholarship, StudentProfile, User
 from .schemas import (
+    APPLICATION_STATUS_LIST,
     AdminRoleUpdate,
     ApplicationCreate,
     ApplicationUpdate,
@@ -37,7 +38,7 @@ def get_current_user(
     try:
         user_id = int(decode_access_token(credentials.credentials))
     except (jwt.PyJWTError, ValueError):
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
+        raise HTTPException(status_code=401, detail="Invalid or expired token") from None
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
@@ -92,6 +93,7 @@ def _profile_to_dict(user: User, p: StudentProfile) -> dict:
         "annual_income": p.annual_income,
         "academic_percentage": p.academic_percentage,
         "scholarship_category": p.scholarship_category,
+        "gender": p.gender,
     }
 
 
@@ -119,10 +121,13 @@ def evaluate_scholarship(
     state: str | None = None,
     annual_income: float | None = None,
     academic_percentage: float | None = None,
+    category: str | None = None,
+    gender: str | None = None,
 ) -> tuple[str, list[str], list[str], list[str]]:
-    """Evaluate a student's criteria against a scholarship.
+    """Rule-based eligibility evaluator comparing student profile against published criteria.
 
     Returns (result, matched_criteria, unmet_criteria, pending_criteria).
+    Gender is checked ONLY when the scholarship restricts `eligible_gender` beyond "All".
     """
     matched: list[str] = []
     unmet: list[str] = []
@@ -166,6 +171,28 @@ def evaluate_scholarship(
     else:
         matched.append("Open to students from all states")
 
+    # Category (only evaluated when restricted)
+    categories = _split_csv(s.eligible_categories)
+    if categories and "all" not in categories:
+        if not category or not category.strip():
+            pending.append(f"Eligible categories: {s.eligible_categories}")
+        else:
+            u_cat = category.strip().lower()
+            if any(cat in u_cat or u_cat in cat for cat in categories):
+                matched.append(f"Category matches ({category.strip()})")
+            else:
+                unmet.append(f"Restricted to categories: {s.eligible_categories}")
+
+    # Gender (ONLY evaluated when scholarship specifies a published restriction)
+    req_gender = (s.eligible_gender or "All").strip()
+    if req_gender and req_gender.lower() != "all":
+        if not gender or not gender.strip():
+            pending.append(f"Gender criteria applies: {req_gender}")
+        elif gender.strip().lower() == req_gender.lower():
+            matched.append(f"Meets gender criteria ({req_gender})")
+        else:
+            unmet.append(f"Published for {req_gender} applicants")
+
     # Income
     if s.maximum_income is not None:
         if annual_income is None:
@@ -187,13 +214,48 @@ def evaluate_scholarship(
     if unmet:
         result = "Not eligible"
     elif pending:
-        result = "Needs info"
+        result = "Needs more information"
     else:
         result = "Eligible"
     return result, matched, unmet, pending
 
 
+def _score_recommendations(
+    scholarships: list[Scholarship],
+    profile: StudentProfile | None,
+    today: date,
+) -> list[dict]:
+    """Rule-based recommendation scorer (not ML/AI). Returns ranked scholarships with explicit reasons."""
+    scored = []
+    for s in scholarships:
+        result, matched, unmet, _pending = evaluate_scholarship(
+            s,
+            education_level=profile.education_level if profile else None,
+            course=profile.course if profile else None,
+            state=profile.state if profile else None,
+            annual_income=profile.annual_income if profile else None,
+            academic_percentage=profile.academic_percentage if profile else None,
+            category=profile.scholarship_category if profile else None,
+            gender=profile.gender if profile else None,
+        )
+        rank = {"Eligible": 0, "Needs more information": 1, "Not eligible": 2}[result]
+        score = max(0, len(matched) * 20 - len(unmet) * 25 + (30 if result == "Eligible" else 0))
+        reasons = matched[:3] if matched else ["Listed in active scholarships matching upcoming deadlines"]
+        scored.append((rank, -score, s.application_deadline or date.max, s, result, score, reasons))
+
+    scored.sort(key=lambda t: (t[0], t[1], t[2]))
+    output = []
+    for _, _, _, s, result, score, reasons in scored[:6]:
+        data = _serialize_deadline(s, today)
+        data["eligibility_hint"] = result
+        data["match_score"] = score
+        data["match_reasons"] = reasons
+        output.append(data)
+    return output
+
+
 # ---------------- Auth ----------------
+
 
 @router.post("/api/auth/register", status_code=201, response_model=TokenResponse)
 def register(data: UserCreate, db: Session = Depends(get_db)):
@@ -215,6 +277,7 @@ def register(data: UserCreate, db: Session = Depends(get_db)):
         education_level=data.education_level.strip() if data.education_level else None,
         study_year=data.study_year,
         state=data.state.strip() if data.state else None,
+        gender=data.gender.strip() if data.gender else None,
     )
     db.add(profile)
     db.commit()
@@ -239,6 +302,7 @@ def me(user: User = Depends(get_current_user)):
 
 
 # ---------------- Student Profile ----------------
+
 
 @router.get("/api/student/profile")
 def get_profile(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -269,6 +333,7 @@ def update_profile(data: ProfileUpdate, user: User = Depends(get_current_user), 
         "annual_income",
         "academic_percentage",
         "scholarship_category",
+        "gender",
     ):
         if field in payload:
             value = payload[field]
@@ -282,12 +347,35 @@ def update_profile(data: ProfileUpdate, user: User = Depends(get_current_user), 
 
 # ---------------- Scholarships Discovery ----------------
 
+
+@router.get("/api/scholarships/stats")
+def scholarship_stats(db: Session = Depends(get_db)):
+    published = db.query(Scholarship).filter(Scholarship.is_published == True).all()
+    today = date.today()
+    gov_count = sum(1 for s in published if (s.provider_type or "Government").lower() == "government")
+    priv_count = sum(1 for s in published if (s.provider_type or "").lower() == "private")
+    upcoming_count = sum(
+        1 for s in published if s.application_deadline and s.application_deadline >= today
+    )
+    sources = sorted({s.official_source for s in published if s.official_source})
+    return {
+        "total": len(published),
+        "government": gov_count,
+        "private": priv_count,
+        "upcoming_deadlines": upcoming_count,
+        "total_award_pool": sum(s.amount for s in published),
+        "sources": sources,
+    }
+
+
 @router.get("/api/scholarships/filters")
 def scholarship_filters(db: Session = Depends(get_db)):
     items = db.query(Scholarship).filter(Scholarship.is_published == True).all()
     levels = sorted({s.education_level.strip() for s in items if s.education_level})
     states_set: set[str] = set()
     courses_set: set[str] = set()
+    categories_set: set[str] = set()
+    sources_set: set[str] = set()
     for s in items:
         for st in (s.eligible_states or "").split(","):
             st = st.strip()
@@ -297,10 +385,19 @@ def scholarship_filters(db: Session = Depends(get_db)):
             c = c.strip()
             if c:
                 courses_set.add(c)
+        for cat in (s.eligible_categories or "").split(","):
+            cat = cat.strip()
+            if cat:
+                categories_set.add(cat)
+        if s.official_source:
+            sources_set.add(s.official_source.strip())
     return {
+        "provider_types": ["Government", "Private"],
         "education_levels": levels,
         "states": sorted(states_set),
         "courses": sorted(courses_set),
+        "categories": sorted(categories_set) or ["General", "OBC", "SC", "ST", "EWS", "Minority"],
+        "official_sources": sorted(sources_set),
     }
 
 
@@ -341,35 +438,23 @@ def upcoming_deadlines(
 
 @router.get("/api/scholarships/recommended")
 def recommended_scholarships(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    profile = user.profile
     items = db.query(Scholarship).filter(Scholarship.is_published == True).all()
-    scored = []
-    for s in items:
-        result, matched, _unmet, _pending = evaluate_scholarship(
-            s,
-            education_level=profile.education_level if profile else None,
-            course=profile.course if profile else None,
-            state=profile.state if profile else None,
-            annual_income=profile.annual_income if profile else None,
-            academic_percentage=profile.academic_percentage if profile else None,
-        )
-        rank = {"Eligible": 0, "Needs info": 1, "Not eligible": 2}[result]
-        scored.append((rank, -len(matched), s.application_deadline or date.max, s, result))
-    scored.sort(key=lambda t: (t[0], t[1], t[2]))
-    output = []
-    for _, _, _, s, result in scored[:6]:
-        data = _serialize_scholarship(s)
-        data["eligibility_hint"] = result
-        output.append(data)
-    return output
+    return {
+        "engine": "rule-based",
+        "disclaimer": "Recommendations are generated using rule-based matching against published criteria.",
+        "items": _score_recommendations(items, user.profile, date.today()),
+    }
 
 
 @router.get("/api/scholarships")
 def list_scholarships(
     q: str | None = None,
+    provider_type: str | None = None,
     state: str | None = None,
     education_level: str | None = None,
     course: str | None = None,
+    category: str | None = None,
+    official_source: str | None = None,
     min_amount: float | None = Query(None, ge=0),
     max_income: float | None = Query(None, ge=0),
     upcoming_only: bool = False,
@@ -388,8 +473,11 @@ def list_scholarships(
                 Scholarship.organization.ilike(term),
                 Scholarship.description.ilike(term),
                 Scholarship.eligible_courses.ilike(term),
+                Scholarship.official_source.ilike(term),
             )
         )
+    if provider_type and provider_type.strip():
+        query = query.filter(Scholarship.provider_type.ilike(provider_type.strip()))
     if state and state.strip():
         query = query.filter(
             or_(
@@ -408,6 +496,16 @@ def list_scholarships(
                 Scholarship.eligible_courses.ilike("%All%"),
             )
         )
+    if category and category.strip():
+        query = query.filter(
+            or_(
+                Scholarship.eligible_categories.ilike(f"%{category.strip()}%"),
+                Scholarship.eligible_categories == "",
+                Scholarship.eligible_categories.ilike("%All%"),
+            )
+        )
+    if official_source and official_source.strip():
+        query = query.filter(Scholarship.official_source.ilike(f"%{official_source.strip()}%"))
     if min_amount is not None:
         query = query.filter(Scholarship.amount >= min_amount)
     if max_income is not None:
@@ -483,6 +581,7 @@ def scholarship_detail(
 
 # ---------------- Eligibility Checker ----------------
 
+
 @router.post("/api/eligibility/check")
 def eligibility_check(data: EligibilityRequest, db: Session = Depends(get_db)):
     provided_fields = [
@@ -492,9 +591,9 @@ def eligibility_check(data: EligibilityRequest, db: Session = Depends(get_db)):
     ]
     if not provided_fields:
         return {
-            "result": "Needs additional information",
-            "reason": "Enter at least one detail (such as education level, state, income, or percentage) to check your matches.",
-            "disclaimer": "Rule-based estimate only. Final eligibility is determined by the official scholarship provider.",
+            "result": "Needs more information",
+            "reason": "Enter at least one detail (such as education level, state, category, income, or percentage) to check your matches.",
+            "disclaimer": "Rule-based estimate only. ScholarConnect does not guarantee approval; final eligibility is determined by the official scholarship authority.",
             "summary": {"eligible": 0, "needs_info": 0, "not_eligible": 0},
             "matches": [],
         }
@@ -506,7 +605,7 @@ def eligibility_check(data: EligibilityRequest, db: Session = Depends(get_db)):
         .all()
     )
     matches = []
-    counts = {"Eligible": 0, "Needs info": 0, "Not eligible": 0}
+    counts = {"Eligible": 0, "Needs more information": 0, "Not eligible": 0}
     for s in scholarships:
         result, matched, unmet, pending = evaluate_scholarship(
             s,
@@ -515,11 +614,13 @@ def eligibility_check(data: EligibilityRequest, db: Session = Depends(get_db)):
             state=data.state,
             annual_income=data.annual_income,
             academic_percentage=data.academic_percentage,
+            category=data.category,
+            gender=data.gender,
         )
         counts[result] += 1
         if result == "Eligible":
-            reason = "Meets all stated criteria in ScholarConnect."
-        elif result == "Needs info":
+            reason = "Meets all published criteria stored in ScholarConnect."
+        elif result == "Needs more information":
             reason = "Provide missing details to confirm: " + "; ".join(pending)
         else:
             reason = "; ".join(unmet)
@@ -534,15 +635,15 @@ def eligibility_check(data: EligibilityRequest, db: Session = Depends(get_db)):
             }
         )
 
-    order = {"Eligible": 0, "Needs info": 1, "Not eligible": 2}
+    order = {"Eligible": 0, "Needs more information": 1, "Not eligible": 2}
     matches.sort(key=lambda m: (order[m["result"]], -len(m["matched_criteria"])))
 
     if counts["Eligible"] > 0:
         overall = "Eligible"
         summary_msg = f"You matched {counts['Eligible']} scholarship(s) based on the criteria provided."
-    elif counts["Needs info"] > 0:
-        overall = "Needs additional information"
-        summary_msg = f"{counts['Needs info']} scholarship(s) need a few more details to verify eligibility."
+    elif counts["Needs more information"] > 0:
+        overall = "Needs more information"
+        summary_msg = f"{counts['Needs more information']} scholarship(s) need a few more details to verify eligibility."
     else:
         overall = "Not eligible"
         summary_msg = "No published scholarships matched all of the entered criteria."
@@ -550,10 +651,10 @@ def eligibility_check(data: EligibilityRequest, db: Session = Depends(get_db)):
     return {
         "result": overall,
         "reason": summary_msg,
-        "disclaimer": "Rule-based estimate only. Final eligibility is determined by the official scholarship provider.",
+        "disclaimer": "Rule-based estimate only. ScholarConnect does not guarantee approval; final eligibility is determined by the official scholarship authority.",
         "summary": {
             "eligible": counts["Eligible"],
-            "needs_info": counts["Needs info"],
+            "needs_info": counts["Needs more information"],
             "not_eligible": counts["Not eligible"],
         },
         "matches": matches,
@@ -561,6 +662,7 @@ def eligibility_check(data: EligibilityRequest, db: Session = Depends(get_db)):
 
 
 # ---------------- Saved Scholarships ----------------
+
 
 @router.post("/api/saved/{scholarship_id}", status_code=201)
 def save_scholarship(
@@ -613,6 +715,7 @@ def unsave_scholarship(
 
 
 # ---------------- Applications ----------------
+
 
 @router.post("/api/applications", status_code=201)
 def add_application(
@@ -716,6 +819,7 @@ def delete_application(
 
 # ---------------- Student Dashboard ----------------
 
+
 @router.get("/api/student/dashboard")
 def student_dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     profile = user.profile
@@ -724,58 +828,52 @@ def student_dashboard(user: User = Depends(get_current_user), db: Session = Depe
     apps = db.query(Application).filter_by(user_id=user.id).all()
     today = date.today()
 
-    eligible_items = []
-    scored_items = []
+    eligible_count = 0
     for s in published:
-        result, matched, _, _ = evaluate_scholarship(
+        result, _m, _u, _p = evaluate_scholarship(
             s,
             education_level=profile.education_level if profile else None,
             course=profile.course if profile else None,
             state=profile.state if profile else None,
             annual_income=profile.annual_income if profile else None,
             academic_percentage=profile.academic_percentage if profile else None,
+            category=profile.scholarship_category if profile else None,
+            gender=profile.gender if profile else None,
         )
         if result == "Eligible":
-            eligible_items.append(s)
-        rank = {"Eligible": 0, "Needs info": 1, "Not eligible": 2}[result]
-        scored_items.append((rank, -len(matched), s.application_deadline or date.max, s, result))
+            eligible_count += 1
 
-    scored_items.sort(key=lambda t: (t[0], t[1], t[2]))
-    recommended = []
-    for _, _, _, s, result in scored_items[:6]:
-        data = _serialize_deadline(s, today)
-        data["eligibility_hint"] = result
-        recommended.append(data)
-
+    recommended = _score_recommendations(published, profile, today)
     upcoming = sorted(
         [s for s in published if s.application_deadline and s.application_deadline >= today],
         key=lambda s: s.application_deadline or date.max,
     )[:5]
+    recent = sorted(published, key=lambda s: s.created_at, reverse=True)[:3]
 
     status_counts = Counter(a.status for a in apps)
-    status_breakdown = [
-        {"status": st, "count": status_counts.get(st, 0)}
-        for st in ("Interested", "Preparing", "Submitted", "Under Review", "Approved", "Rejected")
-    ]
+    status_breakdown = [{"status": st, "count": status_counts.get(st, 0)} for st in APPLICATION_STATUS_LIST]
 
     return {
         "total_available": len(published),
-        "eligible_scholarships": len(eligible_items),
+        "eligible_scholarships": eligible_count,
         "saved_scholarships": saved_count,
         "total_applications": len(apps),
         "applications_in_progress": len(
-            [x for x in apps if x.status in ("Interested", "Preparing", "Submitted", "Under Review")]
+            [x for x in apps if x.status in ("Interested", "Planning to Apply", "Applied", "Under Review")]
         ),
         "applications_approved": len([x for x in apps if x.status == "Approved"]),
         "upcoming_deadlines": len(upcoming),
         "profile_completion": _profile_completion(profile),
+        "recommendation_engine": "rule-based",
         "status_breakdown": status_breakdown,
         "upcoming_deadlines_list": [_serialize_deadline(s, today) for s in upcoming],
+        "recent": [_serialize_deadline(s, today) for s in recent],
         "recommended": recommended,
     }
 
 
 # ---------------- Admin APIs ----------------
+
 
 @router.get("/api/admin/dashboard")
 def admin_dashboard(user: User = Depends(require_admin), db: Session = Depends(get_db)):
@@ -786,6 +884,7 @@ def admin_dashboard(user: User = Depends(require_admin), db: Session = Depends(g
 
     app_status_counts = Counter(a.status for a in apps)
     level_counts = Counter(s.education_level for s in scholarships)
+    provider_counts = Counter(s.provider_type or "Government" for s in scholarships)
     today = date.today()
     expiring_soon = [
         s
@@ -800,15 +899,17 @@ def admin_dashboard(user: User = Depends(require_admin), db: Session = Depends(g
         "scholarships": len(scholarships),
         "published": len([s for s in scholarships if s.is_published]),
         "drafts": len([s for s in scholarships if not s.is_published]),
+        "government": provider_counts.get("Government", 0),
+        "private": provider_counts.get("Private", 0),
         "applications": len(apps),
         "saved_total": saved_count,
         "expiring_30_days": len(expiring_soon),
         "applications_by_status": [
-            {"status": st, "count": app_status_counts.get(st, 0)}
-            for st in ("Interested", "Preparing", "Submitted", "Under Review", "Approved", "Rejected")
+            {"status": st, "count": app_status_counts.get(st, 0)} for st in APPLICATION_STATUS_LIST
         ],
-        "scholarships_by_level": [
-            {"level": lvl, "count": cnt} for lvl, cnt in sorted(level_counts.items())
+        "scholarships_by_level": [{"level": lvl, "count": cnt} for lvl, cnt in sorted(level_counts.items())],
+        "scholarships_by_provider": [
+            {"provider": p, "count": provider_counts.get(p, 0)} for p in ("Government", "Private")
         ],
     }
 

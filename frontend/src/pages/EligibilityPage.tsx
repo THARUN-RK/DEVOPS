@@ -10,7 +10,11 @@ import {
   XCircle,
 } from 'lucide-react'
 import { api } from '../lib/api'
-import type { EligibilityResponse, StudentProfile } from '../lib/types'
+import {
+  SCHOLARSHIP_CATEGORIES,
+  type EligibilityResponse,
+  type StudentProfile,
+} from '../lib/types'
 import { extractErrorMessage, formatINR } from '../lib/format'
 import { useAuth } from '../components/AuthContext'
 import { useToast } from '../components/ToastContext'
@@ -24,6 +28,8 @@ export function EligibilityPage() {
   const [course, setCourse] = useState('')
   const [studyYear, setStudyYear] = useState('')
   const [state, setState] = useState('')
+  const [category, setCategory] = useState('')
+  const [gender, setGender] = useState('')
   const [annualIncome, setAnnualIncome] = useState('')
   const [academicPercentage, setAcademicPercentage] = useState('')
 
@@ -40,6 +46,8 @@ export function EligibilityPage() {
       setCourse(data.course || '')
       setStudyYear(data.study_year != null ? String(data.study_year) : '')
       setState(data.state || '')
+      setCategory(data.scholarship_category || '')
+      setGender(data.gender || '')
       setAnnualIncome(data.annual_income != null ? String(data.annual_income) : '')
       setAcademicPercentage(
         data.academic_percentage != null ? String(data.academic_percentage) : '',
@@ -62,6 +70,8 @@ export function EligibilityPage() {
         course: course.trim() || null,
         study_year: studyYear ? Number(studyYear) : null,
         state: state.trim() || null,
+        category: category || null,
+        gender: gender || null,
         annual_income: annualIncome ? Number(annualIncome) : null,
         academic_percentage: academicPercentage ? Number(academicPercentage) : null,
       }
@@ -78,14 +88,15 @@ export function EligibilityPage() {
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="rounded-3xl bg-gradient-to-r from-emerald-600 to-teal-700 p-8 text-white shadow-sm">
         <p className="text-xs font-bold tracking-widest text-emerald-100 uppercase">
-          Eligibility Checker
+          Rule-Based Eligibility Checker
         </p>
         <h1 className="mt-1 text-3xl font-extrabold tracking-tight sm:text-4xl">
-          Match your profile against live scholarships
+          Compare your profile against published criteria
         </h1>
         <p className="mt-2 max-w-2xl text-sm text-emerald-50 sm:text-base">
-          Evaluates education level, course, state domicile, annual family income, and academic
-          percentage using real FastAPI rules against PostgreSQL.
+          Checks education level, course, state, category, income, academic percentage, and gender
+          (only when relevant to a scholarship&apos;s published criteria). Does not guarantee award
+          approval.
         </p>
       </div>
 
@@ -164,6 +175,36 @@ export function EligibilityPage() {
             </label>
 
             <label className="block text-xs font-semibold text-slate-600">
+              Category
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+              >
+                <option value="">Select / Prefer not to say</option>
+                {SCHOLARSHIP_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block text-xs font-semibold text-slate-600">
+              Gender <span className="font-normal text-slate-400">(optional)</span>
+              <select
+                value={gender}
+                onChange={(e) => setGender(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+              >
+                <option value="">Skip / Not specified</option>
+                <option value="Female">Female</option>
+                <option value="Male">Male</option>
+                <option value="Other">Other</option>
+              </select>
+            </label>
+
+            <label className="block text-xs font-semibold text-slate-600">
               Annual Family Income (INR)
               <input
                 type="number"
@@ -190,6 +231,11 @@ export function EligibilityPage() {
             </label>
           </div>
 
+          <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+            Gender is evaluated <strong>only</strong> for scholarships whose published eligibility
+            explicitly specifies a gender criterion.
+          </p>
+
           {error && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
               {error}
@@ -206,7 +252,6 @@ export function EligibilityPage() {
           </button>
         </form>
 
-        {/* Results */}
         <div className="lg:col-span-7">
           {!result ? (
             <div className="flex h-full min-h-[320px] flex-col items-center justify-center rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center">
@@ -220,12 +265,8 @@ export function EligibilityPage() {
           ) : (
             <div className="space-y-5 animate-fade-in">
               <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <StatusBadge label={result.result} className="text-sm" />
-                    <p className="mt-2 text-sm font-medium text-slate-700">{result.reason}</p>
-                  </div>
-                </div>
+                <StatusBadge label={result.result} className="text-sm" />
+                <p className="mt-2 text-sm font-medium text-slate-700">{result.reason}</p>
                 <div className="mt-5 grid grid-cols-3 gap-3">
                   <div className="rounded-2xl bg-emerald-50 p-3.5 text-center">
                     <p className="text-2xl font-extrabold text-emerald-700">
@@ -237,7 +278,7 @@ export function EligibilityPage() {
                     <p className="text-2xl font-extrabold text-amber-700">
                       {result.summary.needs_info}
                     </p>
-                    <p className="text-xs font-semibold text-amber-800">Needs Info</p>
+                    <p className="text-xs font-semibold text-amber-800">Needs More Info</p>
                   </div>
                   <div className="rounded-2xl bg-rose-50 p-3.5 text-center">
                     <p className="text-2xl font-extrabold text-rose-700">
@@ -246,7 +287,7 @@ export function EligibilityPage() {
                     <p className="text-xs font-semibold text-rose-800">Not Eligible</p>
                   </div>
                 </div>
-                <p className="mt-4 text-xs text-slate-500">{result.disclaimer}</p>
+                <p className="mt-4 text-xs font-medium text-slate-500">{result.disclaimer}</p>
               </div>
 
               {result.matches.map((m) => (
@@ -258,6 +299,7 @@ export function EligibilityPage() {
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <StatusBadge label={m.result} />
+                        <StatusBadge label={m.scholarship.provider_type || 'Government'} />
                         <span className="text-xs font-semibold text-blue-600">
                           {formatINR(m.scholarship.amount)}
                         </span>
@@ -269,7 +311,7 @@ export function EligibilityPage() {
                         {m.scholarship.title}
                       </Link>
                       <p className="text-xs text-slate-500">
-                        {m.scholarship.organization} · {m.scholarship.education_level}
+                        {m.scholarship.organization} · {m.scholarship.official_source}
                       </p>
                     </div>
                     <Link

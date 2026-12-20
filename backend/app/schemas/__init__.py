@@ -6,13 +6,24 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 
 ApplicationStatus = Literal[
     "Interested",
-    "Preparing",
-    "Submitted",
+    "Planning to Apply",
+    "Applied",
     "Under Review",
     "Approved",
     "Rejected",
 ]
 
+APPLICATION_STATUS_LIST: tuple[str, ...] = (
+    "Interested",
+    "Planning to Apply",
+    "Applied",
+    "Under Review",
+    "Approved",
+    "Rejected",
+)
+
+ProviderType = Literal["Government", "Private"]
+EligibleGender = Literal["All", "Female", "Male", "Other"]
 UserRole = Literal["student", "admin"]
 
 
@@ -33,6 +44,7 @@ class UserCreate(BaseModel):
     education_level: str | None = Field(default=None, max_length=80)
     study_year: int | None = Field(default=None, ge=1, le=10)
     state: str | None = Field(default=None, max_length=100)
+    gender: str | None = Field(default=None, max_length=40)
 
 
 class LoginRequest(BaseModel):
@@ -65,21 +77,26 @@ class ProfileUpdate(BaseModel):
     annual_income: float | None = Field(default=None, ge=0)
     academic_percentage: float | None = Field(default=None, ge=0, le=100)
     scholarship_category: str | None = Field(default=None, max_length=100)
+    gender: str | None = Field(default=None, max_length=40)
 
 
 class ScholarshipBase(BaseModel):
     title: str = Field(min_length=3, max_length=255)
     organization: str = Field(min_length=2, max_length=255)
+    provider_type: ProviderType = "Government"
     description: str = Field(min_length=10)
     amount: float = Field(ge=0)
     education_level: str = Field(min_length=2, max_length=80)
     eligible_courses: str = ""
     eligible_states: str = ""
+    eligible_categories: str = ""
+    eligible_gender: EligibleGender = "All"
     maximum_income: float | None = Field(default=None, ge=0)
     minimum_percentage: float | None = Field(default=None, ge=0, le=100)
     eligibility_details: str = Field(min_length=3)
     required_documents: str = Field(min_length=3)
     application_deadline: date | None = None
+    official_source: str = Field(default="Official Portal", min_length=2, max_length=120)
     official_url: str = Field(max_length=500)
     verification_status: str = Field(default="DEMO DATA", max_length=40)
     last_verified_at: date | None = None
@@ -105,6 +122,8 @@ class EligibilityRequest(BaseModel):
     state: str | None = None
     annual_income: float | None = Field(default=None, ge=0)
     academic_percentage: float | None = Field(default=None, ge=0, le=100)
+    category: str | None = None
+    gender: str | None = None
 
 
 class ApplicationCreate(BaseModel):

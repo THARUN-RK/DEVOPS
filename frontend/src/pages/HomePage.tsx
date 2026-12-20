@@ -4,19 +4,30 @@ import {
   ArrowRight,
   Award,
   BookmarkCheck,
+  Building2,
   CalendarClock,
   CheckCircle2,
   ChevronDown,
   ClipboardList,
+  ExternalLink,
+  Landmark,
   Search,
   ShieldCheck,
   Sparkles,
   TrendingUp,
 } from 'lucide-react'
 import { API_URL, api, IS_API_CONFIGURED } from '../lib/api'
-import type { Scholarship } from '../lib/types'
+import type { Scholarship, ScholarshipStats } from '../lib/types'
 import { formatDate, formatINR, getDeadlineMeta } from '../lib/format'
 import { ScholarshipCard } from '../components/ScholarshipCard'
+
+const OFFICIAL_PORTALS = [
+  { name: 'National Scholarship Portal', type: 'Government', url: 'https://scholarships.gov.in/' },
+  { name: 'Karnataka SSP', type: 'Government', url: 'https://ssp.karnataka.gov.in/' },
+  { name: 'AICTE Schemes', type: 'Government', url: 'https://www.aicte.gov.in/' },
+  { name: 'Buddy4Study', type: 'Private', url: 'https://www.buddy4study.com/scholarships' },
+  { name: 'Vidyasaarathi', type: 'Private', url: 'https://www.vidyasaarathi.co.in/' },
+]
 
 const FAQS = [
   {
@@ -42,7 +53,7 @@ export function HomePage() {
   const [query, setQuery] = useState('')
   const [featured, setFeatured] = useState<Scholarship[]>([])
   const [deadlines, setDeadlines] = useState<Scholarship[]>([])
-  const [totalCount, setTotalCount] = useState<number>(0)
+  const [stats, setStats] = useState<ScholarshipStats | null>(null)
   const [apiOnline, setApiOnline] = useState<boolean | null>(IS_API_CONFIGURED ? null : false)
   const [loading, setLoading] = useState(IS_API_CONFIGURED)
   const [openFaq, setOpenFaq] = useState<number | null>(0)
@@ -56,8 +67,8 @@ export function HomePage() {
     Promise.allSettled([
       api.get<Scholarship[]>('/api/scholarships/featured'),
       api.get<Scholarship[]>('/api/scholarships/deadlines', { params: { days: 180, limit: 4 } }),
-      api.get<{ total: number }>('/api/scholarships', { params: { page_size: 1 } }),
-    ]).then(([featRes, deadRes, listRes]) => {
+      api.get<ScholarshipStats>('/api/scholarships/stats'),
+    ]).then(([featRes, deadRes, statsRes]) => {
       if (!active) return
       let ok = false
       if (featRes.status === 'fulfilled') {
@@ -68,8 +79,8 @@ export function HomePage() {
         setDeadlines(deadRes.value.data)
         ok = true
       }
-      if (listRes.status === 'fulfilled') {
-        setTotalCount(listRes.value.data.total)
+      if (statsRes.status === 'fulfilled') {
+        setStats(statsRes.value.data)
         ok = true
       }
       setApiOnline(ok)
@@ -97,7 +108,7 @@ export function HomePage() {
           <div className="lg:col-span-7">
             <span className="inline-flex items-center gap-2 rounded-full border border-blue-400/30 bg-blue-500/15 px-3.5 py-1.5 text-xs font-semibold text-blue-200">
               <Sparkles className="h-3.5 w-3.5" />
-              Full-Stack Scholarship Platform · DevOps Powered
+              ScholarConnect – One Platform for Every Scholarship Opportunity
             </span>
             <h1 className="mt-6 text-4xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl lg:leading-[1.08]">
               Discover the right <span className="text-blue-400">scholarships</span> without the guesswork.
@@ -193,25 +204,25 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Stats Strip */}
+      {/* Stats Strip (live from PostgreSQL) */}
       <section className="border-b border-slate-200 bg-white">
         <div className="mx-auto grid max-w-7xl grid-cols-2 divide-y divide-slate-100 px-4 sm:px-6 md:grid-cols-4 md:divide-x md:divide-y-0 lg:px-8">
           <div className="py-6 text-center">
-            <p className="text-2xl font-extrabold text-slate-900">{apiOnline ? totalCount : '—'}</p>
+            <p className="text-2xl font-extrabold text-slate-900">{stats ? stats.total : '—'}</p>
             <p className="mt-1 text-xs font-semibold tracking-wide text-slate-500 uppercase">
               Published Scholarships
             </p>
           </div>
           <div className="py-6 text-center">
-            <p className="text-2xl font-extrabold text-slate-900">{apiOnline ? deadlines.length : '—'}</p>
+            <p className="text-2xl font-extrabold text-blue-600">{stats ? stats.government : '—'}</p>
             <p className="mt-1 text-xs font-semibold tracking-wide text-slate-500 uppercase">
-              Upcoming Highlights
+              Government Schemes
             </p>
           </div>
           <div className="py-6 text-center">
-            <p className="text-2xl font-extrabold text-slate-900">5-Factor</p>
+            <p className="text-2xl font-extrabold text-violet-600">{stats ? stats.private : '—'}</p>
             <p className="mt-1 text-xs font-semibold tracking-wide text-slate-500 uppercase">
-              Eligibility Engine
+              Private Scholarships
             </p>
           </div>
           <div className="py-6 text-center">
@@ -224,11 +235,76 @@ export function HomePage() {
                     : 'text-slate-400'
               }`}
             >
-              {apiOnline === true ? 'Online' : apiOnline === false ? 'Offline' : 'Checking'}
+              {stats ? `${stats.upcoming_deadlines} Open` : apiOnline === false ? 'Offline' : 'Checking'}
             </p>
             <p className="mt-1 text-xs font-semibold tracking-wide text-slate-500 uppercase">
-              Backend API Status
+              Upcoming Deadlines
             </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Government & Private Categories */}
+      <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6 lg:px-8">
+        <div className="grid gap-5 md:grid-cols-2">
+          <Link
+            to="/scholarships?provider_type=Government"
+            className="group flex items-start justify-between gap-4 rounded-3xl border border-blue-200 bg-gradient-to-br from-blue-50 to-white p-6 shadow-sm transition hover:border-blue-400 hover:shadow-md"
+          >
+            <div>
+              <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-sm">
+                <Landmark className="h-6 w-6" />
+              </span>
+              <h2 className="mt-4 text-xl font-extrabold text-slate-900 group-hover:text-blue-700">
+                Government Scholarships
+              </h2>
+              <p className="mt-1.5 text-sm text-slate-600">
+                National and state schemes referenced from NSP, Karnataka SSP, and AICTE.
+              </p>
+              <p className="mt-4 inline-flex items-center gap-1.5 text-sm font-bold text-blue-700">
+                Browse {stats ? stats.government : ''} schemes <ArrowRight className="h-4 w-4" />
+              </p>
+            </div>
+          </Link>
+          <Link
+            to="/scholarships?provider_type=Private"
+            className="group flex items-start justify-between gap-4 rounded-3xl border border-violet-200 bg-gradient-to-br from-violet-50 to-white p-6 shadow-sm transition hover:border-violet-400 hover:shadow-md"
+          >
+            <div>
+              <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-violet-600 text-white shadow-sm">
+                <Building2 className="h-6 w-6" />
+              </span>
+              <h2 className="mt-4 text-xl font-extrabold text-slate-900 group-hover:text-violet-700">
+                Private Scholarships
+              </h2>
+              <p className="mt-1.5 text-sm text-slate-600">
+                Foundation and corporate grants referenced from Buddy4Study and Vidyasaarathi.
+              </p>
+              <p className="mt-4 inline-flex items-center gap-1.5 text-sm font-bold text-violet-700">
+                Browse {stats ? stats.private : ''} grants <ArrowRight className="h-4 w-4" />
+              </p>
+            </div>
+          </Link>
+        </div>
+
+        {/* Official Reference Portals */}
+        <div className="mt-6 rounded-2xl border border-slate-200 bg-white px-5 py-4">
+          <p className="text-xs font-bold tracking-wider text-slate-500 uppercase">
+            Official Reference Portals (Always verify final criteria & deadlines on the provider site)
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {OFFICIAL_PORTALS.map((portal) => (
+              <a
+                key={portal.name}
+                href={portal.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+              >
+                {portal.name}
+                <ExternalLink className="h-3 w-3 opacity-60" />
+              </a>
+            ))}
           </div>
         </div>
       </section>

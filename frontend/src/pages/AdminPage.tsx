@@ -40,11 +40,15 @@ const COLORS = ['#2563eb', '#10b981', '#f59e0b', '#6366f1', '#ec4899', '#64748b'
 interface ScholarshipFormState {
   title: string
   organization: string
+  provider_type: 'Government' | 'Private'
+  official_source: string
   description: string
   amount: string
   education_level: string
   eligible_courses: string
   eligible_states: string
+  eligible_categories: string
+  eligible_gender: 'All' | 'Female' | 'Male' | 'Other'
   maximum_income: string
   minimum_percentage: string
   eligibility_details: string
@@ -59,11 +63,15 @@ interface ScholarshipFormState {
 const EMPTY_FORM: ScholarshipFormState = {
   title: '',
   organization: '',
+  provider_type: 'Government',
+  official_source: 'National Scholarship Portal',
   description: '',
   amount: '50000',
   education_level: 'Undergraduate',
   eligible_courses: '',
   eligible_states: '',
+  eligible_categories: '',
+  eligible_gender: 'All',
   maximum_income: '',
   minimum_percentage: '',
   eligibility_details: '',
@@ -128,11 +136,15 @@ export function AdminPage() {
     setForm({
       title: s.title,
       organization: s.organization,
+      provider_type: s.provider_type || 'Government',
+      official_source: s.official_source || 'Official Portal',
       description: s.description,
       amount: String(s.amount),
       education_level: s.education_level,
       eligible_courses: s.eligible_courses || '',
       eligible_states: s.eligible_states || '',
+      eligible_categories: s.eligible_categories || '',
+      eligible_gender: s.eligible_gender || 'All',
       maximum_income: s.maximum_income != null ? String(s.maximum_income) : '',
       minimum_percentage: s.minimum_percentage != null ? String(s.minimum_percentage) : '',
       eligibility_details: s.eligibility_details,
@@ -153,11 +165,15 @@ export function AdminPage() {
       const payload = {
         title: form.title.trim(),
         organization: form.organization.trim(),
+        provider_type: form.provider_type,
+        official_source: form.official_source.trim() || 'Official Portal',
         description: form.description.trim(),
         amount: Number(form.amount),
         education_level: form.education_level,
         eligible_courses: form.eligible_courses.trim(),
         eligible_states: form.eligible_states.trim(),
+        eligible_categories: form.eligible_categories.trim(),
+        eligible_gender: form.eligible_gender,
         maximum_income: form.maximum_income ? Number(form.maximum_income) : null,
         minimum_percentage: form.minimum_percentage ? Number(form.minimum_percentage) : null,
         eligibility_details: form.eligibility_details.trim(),
@@ -271,7 +287,7 @@ export function AdminPage() {
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {[
               { label: 'Total Users', value: stats.users, sub: `${stats.students} students · ${stats.admins} admins` },
-              { label: 'Scholarships', value: stats.scholarships, sub: `${stats.published} published · ${stats.drafts} drafts` },
+              { label: 'Scholarships', value: stats.scholarships, sub: `${stats.government} Gov · ${stats.private} Private` },
               { label: 'Applications', value: stats.applications, sub: `${stats.saved_total} bookmarks total` },
               { label: 'Closing in 30d', value: stats.expiring_30_days, sub: 'Published deadlines soon' },
             ].map((card) => (
@@ -349,8 +365,13 @@ export function AdminPage() {
                 {scholarships.map((s) => (
                   <tr key={s.id} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3.5">
-                      <p className="font-bold text-slate-900">{s.title}</p>
-                      <p className="text-xs text-slate-500">{s.organization}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <StatusBadge label={s.provider_type || 'Government'} />
+                        <p className="font-bold text-slate-900">{s.title}</p>
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        {s.organization} · {s.official_source}
+                      </p>
                     </td>
                     <td className="px-4 py-3.5 text-xs font-medium text-slate-700">
                       {s.education_level}
@@ -549,6 +570,61 @@ export function AdminPage() {
                   onChange={(e) => setForm((f) => ({ ...f, organization: e.target.value }))}
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
                 />
+              </label>
+              <label className="block text-xs font-semibold text-slate-600">
+                Provider Type *
+                <select
+                  value={form.provider_type}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      provider_type: e.target.value as 'Government' | 'Private',
+                    }))
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                >
+                  <option value="Government">Government</option>
+                  <option value="Private">Private</option>
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-slate-600">
+                Official Source *
+                <input
+                  required
+                  value={form.official_source}
+                  onChange={(e) => setForm((f) => ({ ...f, official_source: e.target.value }))}
+                  placeholder="NSP, Karnataka SSP, AICTE, Buddy4Study, Vidyasaarathi"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                />
+              </label>
+              <label className="block text-xs font-semibold text-slate-600">
+                Eligible Categories (blank = All)
+                <input
+                  value={form.eligible_categories}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, eligible_categories: e.target.value }))
+                  }
+                  placeholder="General, OBC, SC, ST, EWS, Minority"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                />
+              </label>
+              <label className="block text-xs font-semibold text-slate-600">
+                Published Gender Criteria
+                <select
+                  value={form.eligible_gender}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      eligible_gender: e.target.value as 'All' | 'Female' | 'Male' | 'Other',
+                    }))
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                >
+                  <option value="All">All genders</option>
+                  <option value="Female">Female</option>
+                  <option value="Male">Male</option>
+                  <option value="Other">Other</option>
+                </select>
               </label>
               <label className="block text-xs font-semibold text-slate-600">
                 Award Amount (INR) *

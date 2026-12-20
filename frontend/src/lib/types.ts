@@ -1,4 +1,6 @@
 export type UserRole = 'student' | 'admin'
+export type ProviderType = 'Government' | 'Private'
+export type EligibleGender = 'All' | 'Female' | 'Male' | 'Other'
 
 export interface User {
   id: number
@@ -20,34 +22,48 @@ export interface StudentProfile {
   annual_income: number | null
   academic_percentage: number | null
   scholarship_category: string | null
+  gender: string | null
 }
 
 export type ApplicationStatus =
   | 'Interested'
-  | 'Preparing'
-  | 'Submitted'
+  | 'Planning to Apply'
+  | 'Applied'
   | 'Under Review'
   | 'Approved'
   | 'Rejected'
 
 export const APPLICATION_STATUSES: ApplicationStatus[] = [
   'Interested',
-  'Preparing',
-  'Submitted',
+  'Planning to Apply',
+  'Applied',
   'Under Review',
   'Approved',
   'Rejected',
+]
+
+export const SCHOLARSHIP_CATEGORIES = [
+  'General',
+  'OBC',
+  'SC',
+  'ST',
+  'EWS',
+  'Minority',
 ]
 
 export interface Scholarship {
   id: number
   title: string
   organization: string
+  provider_type: ProviderType
+  official_source: string
   description: string
   amount: number
   education_level: string
   eligible_courses: string
   eligible_states: string
+  eligible_categories: string
+  eligible_gender: EligibleGender
   maximum_income: number | null
   minimum_percentage: number | null
   eligibility_details: string
@@ -61,6 +77,8 @@ export interface Scholarship {
   created_at: string
   days_left?: number | null
   eligibility_hint?: string
+  match_score?: number
+  match_reasons?: string[]
   is_saved?: boolean
   application?: {
     id: number
@@ -72,6 +90,15 @@ export interface Scholarship {
   saved_count?: number
 }
 
+export interface ScholarshipStats {
+  total: number
+  government: number
+  private: number
+  upcoming_deadlines: number
+  total_award_pool: number
+  sources: string[]
+}
+
 export interface ScholarshipListResponse {
   items: Scholarship[]
   total: number
@@ -80,14 +107,17 @@ export interface ScholarshipListResponse {
 }
 
 export interface FilterOptions {
+  provider_types: string[]
   education_levels: string[]
   states: string[]
   courses: string[]
+  categories: string[]
+  official_sources: string[]
 }
 
 export interface EligibilityMatch {
   scholarship: Scholarship
-  result: 'Eligible' | 'Needs info' | 'Not eligible'
+  result: 'Eligible' | 'Needs more information' | 'Not eligible'
   reason: string
   matched_criteria: string[]
   unmet_criteria: string[]
@@ -125,8 +155,10 @@ export interface StudentDashboard {
   applications_approved: number
   upcoming_deadlines: number
   profile_completion: number
+  recommendation_engine: string
   status_breakdown: { status: string; count: number }[]
   upcoming_deadlines_list: Scholarship[]
+  recent: Scholarship[]
   recommended: Scholarship[]
 }
 
@@ -137,11 +169,14 @@ export interface AdminDashboard {
   scholarships: number
   published: number
   drafts: number
+  government: number
+  private: number
   applications: number
   saved_total: number
   expiring_30_days: number
   applications_by_status: { status: string; count: number }[]
   scholarships_by_level: { level: string; count: number }[]
+  scholarships_by_provider: { provider: string; count: number }[]
 }
 
 export interface AdminUser {

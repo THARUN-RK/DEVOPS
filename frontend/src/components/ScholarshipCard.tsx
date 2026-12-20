@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, Bookmark, Calendar, Check, MapPin } from 'lucide-react'
+import { ArrowRight, Bookmark, Calendar, Check, CheckCircle2, MapPin } from 'lucide-react'
 import type { Scholarship } from '../lib/types'
 import { extractErrorMessage, formatDate, formatINR, getDeadlineMeta } from '../lib/format'
 import { useAuth } from './AuthContext'
@@ -10,10 +10,12 @@ import { StatusBadge } from './StatusBadge'
 export function ScholarshipCard({
   scholarship,
   hint,
+  matchReasons,
   onSavedChange,
 }: {
   scholarship: Scholarship
   hint?: string
+  matchReasons?: string[]
   onSavedChange?: (id: number, saved: boolean) => void
 }) {
   const { user, savedIds, toggleSave } = useAuth()
@@ -57,6 +59,7 @@ export function ScholarshipCard({
     <article className="group flex h-full flex-col rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md">
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
+          <StatusBadge label={scholarship.provider_type || 'Government'} />
           <StatusBadge label={scholarship.verification_status} />
           {hint && <StatusBadge label={hint} />}
         </div>
@@ -81,7 +84,10 @@ export function ScholarshipCard({
           {scholarship.title}
         </h3>
       </Link>
-      <p className="mt-1 text-sm font-medium text-slate-500">{scholarship.organization}</p>
+      <p className="mt-1 text-xs font-semibold text-slate-500">
+        {scholarship.organization}
+        {scholarship.official_source ? ` · ${scholarship.official_source}` : ''}
+      </p>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5">
         <div>
@@ -97,6 +103,20 @@ export function ScholarshipCard({
         {scholarship.description}
       </p>
 
+      {matchReasons && matchReasons.length > 0 && (
+        <div className="mt-3 space-y-1 rounded-xl border border-emerald-100 bg-emerald-50/70 p-2.5">
+          <p className="text-[10px] font-bold tracking-wide text-emerald-800 uppercase">
+            Why recommended (rule-based)
+          </p>
+          {matchReasons.slice(0, 2).map((reason) => (
+            <p key={reason} className="flex items-start gap-1.5 text-[11px] text-emerald-800">
+              <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-600" />
+              <span className="line-clamp-1">{reason}</span>
+            </p>
+          ))}
+        </div>
+      )}
+
       <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-500">
         <span className="inline-flex items-center gap-1">
           <MapPin className="h-3.5 w-3.5" />
@@ -105,6 +125,11 @@ export function ScholarshipCard({
         {scholarship.minimum_percentage != null && (
           <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600">
             Min {scholarship.minimum_percentage}%
+          </span>
+        )}
+        {scholarship.eligible_gender && scholarship.eligible_gender !== 'All' && (
+          <span className="rounded bg-violet-50 px-1.5 py-0.5 font-medium text-violet-700">
+            {scholarship.eligible_gender}
           </span>
         )}
       </div>

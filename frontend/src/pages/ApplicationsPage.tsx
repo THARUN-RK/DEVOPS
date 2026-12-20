@@ -28,7 +28,7 @@ export function ApplicationsPage() {
 
   const [showAdd, setShowAdd] = useState(false)
   const [newScholarshipId, setNewScholarshipId] = useState('')
-  const [newStatus, setNewStatus] = useState<ApplicationStatus>('Preparing')
+  const [newStatus, setNewStatus] = useState<ApplicationStatus>('Planning to Apply')
   const [newDate, setNewDate] = useState('')
   const [newNotes, setNewNotes] = useState('')
   const [adding, setAdding] = useState(false)
@@ -75,7 +75,7 @@ export function ApplicationsPage() {
       showToast('Application added to tracker!', 'success')
       setShowAdd(false)
       setNewScholarshipId('')
-      setNewStatus('Preparing')
+      setNewStatus('Planning to Apply')
       setNewDate('')
       setNewNotes('')
       await load()
