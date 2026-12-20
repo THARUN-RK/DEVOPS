@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Bar,
@@ -22,14 +22,20 @@ import {
   UserRound,
 } from 'lucide-react'
 import { api } from '../lib/api'
-import {
-  SCHOLARSHIP_CATEGORIES,
-  type StudentDashboard,
-  type StudentProfile,
-} from '../lib/types'
+import type { StudentDashboard, StudentProfile } from '../lib/types'
 import { extractErrorMessage, formatDate, formatINR, getDeadlineMeta } from '../lib/format'
+import {
+  CATEGORY_OPTIONS,
+  EDUCATION_LEVELS,
+  GENDER_OPTIONS,
+  getCoursesForLevel,
+  getStudyYearsForLevel,
+  LOCATION_SELECT_OPTIONS,
+  type SelectOption,
+} from '../lib/studentOptions'
 import { useAuth } from '../components/AuthContext'
 import { useToast } from '../components/ToastContext'
+import { SearchableSelect } from '../components/SearchableSelect'
 import { ScholarshipCard } from '../components/ScholarshipCard'
 
 const BAR_COLORS = ['#94a3b8', '#f59e0b', '#3b82f6', '#6366f1', '#10b981', '#f43f5e']
@@ -55,6 +61,37 @@ export function DashboardPage() {
   const [academicPercentage, setAcademicPercentage] = useState('')
   const [category, setCategory] = useState('')
   const [gender, setGender] = useState('')
+  const [profileErrors, setProfileErrors] = useState<Record<string, string>>({})
+
+  const educationOptions: SelectOption[] = useMemo(
+    () => EDUCATION_LEVELS.map((lvl) => ({ label: lvl, value: lvl })),
+    [],
+  )
+  const courseOptions: SelectOption[] = useMemo(() => {
+    const base = getCoursesForLevel(educationLevel).map((c) => ({ label: c, value: c }))
+    if (course && !base.some((o) => o.value === course)) {
+      return [{ label: course, value: course }, ...base]
+    }
+    return base
+  }, [educationLevel, course])
+  const studyYearOptions: SelectOption[] = useMemo(() => {
+    const base = getStudyYearsForLevel(educationLevel).map((y) => ({
+      label: y.label,
+      value: String(y.value),
+    }))
+    if (studyYear && !base.some((o) => o.value === studyYear)) {
+      return [{ label: `Year ${studyYear}`, value: studyYear }, ...base]
+    }
+    return base
+  }, [educationLevel, studyYear])
+  const categoryOptions: SelectOption[] = useMemo(
+    () => CATEGORY_OPTIONS.map((c) => ({ label: c, value: c })),
+    [],
+  )
+  const genderOptions: SelectOption[] = useMemo(
+    () => GENDER_OPTIONS.map((g) => ({ label: g, value: g })),
+    [],
+  )
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -94,6 +131,17 @@ export function DashboardPage() {
 
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault()
+    const errs: Record<string, string> = {}
+    if (!educationLevel) errs.educationLevel = 'Please select your education level.'
+    if (!course) errs.course = 'Please select your course or stream.'
+    if (!studyYear) errs.studyYear = 'Please select your current study year.'
+    if (!state) errs.state = 'Please select your State or Union Territory.'
+    if (!category) errs.category = 'Please select your category.'
+    setProfileErrors(errs)
+    if (Object.keys(errs).length > 0) {
+      showToast('Please complete all required profile fields.', 'error')
+      return
+    }
     setSavingProfile(true)
     try {
       const payload = {
@@ -450,50 +498,76 @@ export function DashboardPage() {
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
               />
             </label>
-            <label className="block text-xs font-semibold text-slate-600">
-              Education Level
-              <select
-                value={educationLevel}
-                onChange={(e) => setEducationLevel(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-              >
-                <option value="">Select level</option>
-                <option value="High School">High School</option>
-                <option value="Diploma">Diploma</option>
-                <option value="Undergraduate">Undergraduate</option>
-                <option value="Engineering">Engineering</option>
-                <option value="Postgraduate">Postgraduate</option>
-              </select>
-            </label>
-            <label className="block text-xs font-semibold text-slate-600">
-              Course / Program
-              <input
-                value={course}
-                onChange={(e) => setCourse(e.target.value)}
-                placeholder="e.g. B.Tech, B.Sc, M.Tech"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-              />
-            </label>
-            <label className="block text-xs font-semibold text-slate-600">
-              Study Year
-              <input
-                type="number"
-                min={1}
-                max={10}
-                value={studyYear}
-                onChange={(e) => setStudyYear(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-              />
-            </label>
-            <label className="block text-xs font-semibold text-slate-600">
-              State / UT
-              <input
-                value={state}
-                onChange={(e) => setState(e.target.value)}
-                placeholder="e.g. Karnataka"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-              />
-            </label>
+            <SearchableSelect
+              label="Education Level"
+              required
+              value={educationLevel}
+              onChange={(val) => {
+                setEducationLevel(val)
+                setCourse('')
+                setStudyYear('')
+                setProfileErrors((prev) => ({
+                  ...prev,
+                  educationLevel: '',
+                  course: '',
+                  studyYear: '',
+                }))
+              }}
+              options={educationOptions}
+              placeholder="Select Education Level"
+              error={profileErrors.educationLevel}
+            />
+            <SearchableSelect
+              label="Course / Stream"
+              required
+              disabled={!educationLevel}
+              searchable={courseOptions.length > 5}
+              searchPlaceholder="Search courses..."
+              value={course}
+              onChange={(val) => {
+                setCourse(val)
+                setStudyYear('')
+                setProfileErrors((prev) => ({ ...prev, course: '', studyYear: '' }))
+              }}
+              options={courseOptions}
+              placeholder={
+                educationLevel ? `Select ${educationLevel} Course` : 'Select Education Level first'
+              }
+              error={profileErrors.course}
+            />
+            <SearchableSelect
+              label="Current Study Year"
+              required
+              disabled={!educationLevel || !course}
+              value={studyYear}
+              onChange={(val) => {
+                setStudyYear(val)
+                setProfileErrors((prev) => ({ ...prev, studyYear: '' }))
+              }}
+              options={studyYearOptions}
+              placeholder={
+                !educationLevel
+                  ? 'Select Education Level first'
+                  : !course
+                    ? 'Select Course / Stream first'
+                    : 'Select Current Study Year'
+              }
+              error={profileErrors.studyYear}
+            />
+            <SearchableSelect
+              label="State / UT"
+              required
+              searchable
+              searchPlaceholder="Type to search 28 states & 8 UTs..."
+              value={state}
+              onChange={(val) => {
+                setState(val)
+                setProfileErrors((prev) => ({ ...prev, state: '' }))
+              }}
+              options={LOCATION_SELECT_OPTIONS}
+              placeholder="Select State / Union Territory"
+              error={profileErrors.state}
+            />
             <label className="block text-xs font-semibold text-slate-600">
               Annual Family Income (INR)
               <input
@@ -518,34 +592,27 @@ export function DashboardPage() {
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
               />
             </label>
-            <label className="block text-xs font-semibold text-slate-600">
-              Scholarship Category
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-              >
-                <option value="">Select category</option>
-                {SCHOLARSHIP_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block text-xs font-semibold text-slate-600">
-              Gender <span className="font-normal text-slate-400">(optional)</span>
-              <select
-                value={gender}
-                onChange={(e) => setGender(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-              >
-                <option value="">Skip / Not specified</option>
-                <option value="Female">Female</option>
-                <option value="Male">Male</option>
-                <option value="Other">Other</option>
-              </select>
-            </label>
+            <SearchableSelect
+              label="Category"
+              required
+              value={category}
+              onChange={(val) => {
+                setCategory(val)
+                setProfileErrors((prev) => ({ ...prev, category: '' }))
+              }}
+              options={categoryOptions}
+              placeholder="Select Category"
+              error={profileErrors.category}
+            />
+            <SearchableSelect
+              label="Gender"
+              optionalHint="optional"
+              allowClear
+              value={gender}
+              onChange={setGender}
+              options={genderOptions}
+              placeholder="Select Gender"
+            />
           </div>
           <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
             <button

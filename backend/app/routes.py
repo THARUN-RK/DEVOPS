@@ -174,7 +174,7 @@ def evaluate_scholarship(
     # Category (only evaluated when restricted)
     categories = _split_csv(s.eligible_categories)
     if categories and "all" not in categories:
-        if not category or not category.strip():
+        if not category or not category.strip() or category.strip().lower() == "prefer not to say":
             pending.append(f"Eligible categories: {s.eligible_categories}")
         else:
             u_cat = category.strip().lower()
@@ -186,7 +186,7 @@ def evaluate_scholarship(
     # Gender (ONLY evaluated when scholarship specifies a published restriction)
     req_gender = (s.eligible_gender or "All").strip()
     if req_gender and req_gender.lower() != "all":
-        if not gender or not gender.strip():
+        if not gender or not gender.strip() or gender.strip().lower() == "prefer not to say":
             pending.append(f"Gender criteria applies: {req_gender}")
         elif gender.strip().lower() == req_gender.lower():
             matched.append(f"Meets gender criteria ({req_gender})")

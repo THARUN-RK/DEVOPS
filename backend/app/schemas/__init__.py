@@ -42,7 +42,7 @@ class UserCreate(BaseModel):
     college: str | None = Field(default=None, max_length=255)
     course: str | None = Field(default=None, max_length=120)
     education_level: str | None = Field(default=None, max_length=80)
-    study_year: int | None = Field(default=None, ge=1, le=10)
+    study_year: int | None = Field(default=None, ge=1, le=12)
     state: str | None = Field(default=None, max_length=100)
     gender: str | None = Field(default=None, max_length=40)
 
@@ -72,7 +72,7 @@ class ProfileUpdate(BaseModel):
     college: str | None = Field(default=None, max_length=255)
     course: str | None = Field(default=None, max_length=120)
     education_level: str | None = Field(default=None, max_length=80)
-    study_year: int | None = Field(default=None, ge=1, le=10)
+    study_year: int | None = Field(default=None, ge=1, le=12)
     state: str | None = Field(default=None, max_length=100)
     annual_income: float | None = Field(default=None, ge=0)
     academic_percentage: float | None = Field(default=None, ge=0, le=100)
@@ -118,7 +118,7 @@ class ScholarshipResponse(ScholarshipBase):
 class EligibilityRequest(BaseModel):
     education_level: str | None = None
     course: str | None = None
-    study_year: int | None = Field(default=None, ge=1, le=10)
+    study_year: int | None = Field(default=None, ge=1, le=12)
     state: str | None = None
     annual_income: float | None = Field(default=None, ge=0)
     academic_percentage: float | None = Field(default=None, ge=0, le=100)

@@ -1,24 +1,35 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Loader2,
+  Save,
   Sparkles,
   UserCheck,
   XCircle,
 } from 'lucide-react'
 import { api } from '../lib/api'
-import {
-  SCHOLARSHIP_CATEGORIES,
-  type EligibilityResponse,
-  type StudentProfile,
-} from '../lib/types'
+import type { EligibilityResponse, StudentProfile } from '../lib/types'
 import { extractErrorMessage, formatINR } from '../lib/format'
+import {
+  CATEGORY_OPTIONS,
+  EDUCATION_LEVELS,
+  GENDER_OPTIONS,
+  getCoursesForLevel,
+  getStudyYearsForLevel,
+  LOCATION_SELECT_OPTIONS,
+  type SelectOption,
+} from '../lib/studentOptions'
 import { useAuth } from '../components/AuthContext'
 import { useToast } from '../components/ToastContext'
+import { SearchableSelect } from '../components/SearchableSelect'
 import { StatusBadge } from '../components/StatusBadge'
+
+type FieldErrors = Partial<
+  Record<'educationLevel' | 'course' | 'studyYear' | 'state' | 'category', string>
+>
 
 export function EligibilityPage() {
   const { user } = useAuth()
@@ -33,10 +44,70 @@ export function EligibilityPage() {
   const [annualIncome, setAnnualIncome] = useState('')
   const [academicPercentage, setAcademicPercentage] = useState('')
 
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [loading, setLoading] = useState(false)
   const [prefilling, setPrefilling] = useState(false)
+  const [savingProfile, setSavingProfile] = useState(false)
   const [result, setResult] = useState<EligibilityResponse | null>(null)
   const [error, setError] = useState('')
+
+  const educationOptions: SelectOption[] = useMemo(
+    () => EDUCATION_LEVELS.map((lvl) => ({ label: lvl, value: lvl })),
+    [],
+  )
+
+  const courseOptions: SelectOption[] = useMemo(() => {
+    const base = getCoursesForLevel(educationLevel).map((c) => ({ label: c, value: c }))
+    if (course && !base.some((o) => o.value === course)) {
+      return [{ label: course, value: course }, ...base]
+    }
+    return base
+  }, [educationLevel, course])
+
+  const studyYearOptions: SelectOption[] = useMemo(() => {
+    const base = getStudyYearsForLevel(educationLevel).map((y) => ({
+      label: y.label,
+      value: String(y.value),
+    }))
+    if (studyYear && !base.some((o) => o.value === studyYear)) {
+      return [{ label: `Year ${studyYear}`, value: studyYear }, ...base]
+    }
+    return base
+  }, [educationLevel, studyYear])
+
+  const categoryOptions: SelectOption[] = useMemo(
+    () => CATEGORY_OPTIONS.map((c) => ({ label: c, value: c })),
+    [],
+  )
+
+  const genderOptions: SelectOption[] = useMemo(
+    () => GENDER_OPTIONS.map((g) => ({ label: g, value: g })),
+    [],
+  )
+
+  const handleEducationLevelChange = (nextLevel: string) => {
+    setEducationLevel(nextLevel)
+    // Reset dependent Course and Study Year whenever Education Level changes
+    setCourse('')
+    setStudyYear('')
+    setFieldErrors((prev) => ({
+      ...prev,
+      educationLevel: undefined,
+      course: undefined,
+      studyYear: undefined,
+    }))
+  }
+
+  const validateForm = (): boolean => {
+    const next: FieldErrors = {}
+    if (!educationLevel) next.educationLevel = 'Please select your education level.'
+    if (!course) next.course = 'Please select your course or stream.'
+    if (!studyYear) next.studyYear = 'Please select your current study year.'
+    if (!state) next.state = 'Please select your State or Union Territory.'
+    if (!category) next.category = 'Please select your category.'
+    setFieldErrors(next)
+    return Object.keys(next).length === 0
+  }
 
   const loadFromProfile = async () => {
     setPrefilling(true)
@@ -52,6 +123,7 @@ export function EligibilityPage() {
       setAcademicPercentage(
         data.academic_percentage != null ? String(data.academic_percentage) : '',
       )
+      setFieldErrors({})
       showToast('Loaded your saved student profile.', 'success')
     } catch (err) {
       showToast(extractErrorMessage(err, 'Could not load profile.'), 'error')
@@ -60,17 +132,46 @@ export function EligibilityPage() {
     }
   }
 
+  const saveToProfile = async () => {
+    if (!validateForm()) {
+      showToast('Please fill all required student details before saving.', 'error')
+      return
+    }
+    setSavingProfile(true)
+    try {
+      await api.put<StudentProfile>('/api/student/profile', {
+        education_level: educationLevel,
+        course,
+        study_year: Number(studyYear),
+        state,
+        scholarship_category: category,
+        gender: gender || null,
+        annual_income: annualIncome ? Number(annualIncome) : null,
+        academic_percentage: academicPercentage ? Number(academicPercentage) : null,
+      })
+      showToast('Student details saved to your profile in PostgreSQL!', 'success')
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Could not save details to profile.'), 'error')
+    } finally {
+      setSavingProfile(false)
+    }
+  }
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (!validateForm()) {
+      setError('Please complete all required fields highlighted above.')
+      return
+    }
     setLoading(true)
     setError('')
     try {
       const payload = {
-        education_level: educationLevel || null,
-        course: course.trim() || null,
-        study_year: studyYear ? Number(studyYear) : null,
-        state: state.trim() || null,
-        category: category || null,
+        education_level: educationLevel,
+        course,
+        study_year: Number(studyYear),
+        state,
+        category,
         gender: gender || null,
         annual_income: annualIncome ? Number(annualIncome) : null,
         academic_percentage: academicPercentage ? Number(academicPercentage) : null,
@@ -94,19 +195,19 @@ export function EligibilityPage() {
           Compare your profile against published criteria
         </h1>
         <p className="mt-2 max-w-2xl text-sm text-emerald-50 sm:text-base">
-          Checks education level, course, state, category, income, academic percentage, and gender
-          (only when relevant to a scholarship&apos;s published criteria). Does not guarantee award
-          approval.
+          Select your education level to dynamically load matching courses and study years. Gender
+          is optional and checked only when a scholarship publishes gender criteria.
         </p>
       </div>
 
       <div className="mt-8 grid gap-8 lg:grid-cols-12">
         <form
           onSubmit={handleSubmit}
+          noValidate
           className="h-fit space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-bold text-slate-900">Your Details</h2>
+            <h2 className="text-lg font-bold text-slate-900">Student Details</h2>
             {user && (
               <button
                 type="button"
@@ -124,111 +225,123 @@ export function EligibilityPage() {
             )}
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block text-xs font-semibold text-slate-600 sm:col-span-2">
-              Education Level
-              <select
-                value={educationLevel}
-                onChange={(e) => setEducationLevel(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-              >
-                <option value="">Any / Select</option>
-                <option value="High School">High School</option>
-                <option value="Diploma">Diploma</option>
-                <option value="Undergraduate">Undergraduate</option>
-                <option value="Engineering">Engineering</option>
-                <option value="Postgraduate">Postgraduate</option>
-              </select>
-            </label>
+          <div className="space-y-4">
+            <SearchableSelect
+              label="Education Level"
+              required
+              value={educationLevel}
+              onChange={handleEducationLevelChange}
+              options={educationOptions}
+              placeholder="Select Education Level"
+              error={fieldErrors.educationLevel}
+            />
 
-            <label className="block text-xs font-semibold text-slate-600">
-              Course / Stream
-              <input
-                value={course}
-                onChange={(e) => setCourse(e.target.value)}
-                placeholder="e.g. B.Tech, M.Sc"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-              />
-            </label>
+            <SearchableSelect
+              label="Course / Stream"
+              required
+              disabled={!educationLevel}
+              searchable={courseOptions.length > 5}
+              searchPlaceholder="Search courses..."
+              value={course}
+              onChange={(val) => {
+                setCourse(val)
+                setStudyYear('')
+                setFieldErrors((prev) => ({ ...prev, course: undefined, studyYear: undefined }))
+              }}
+              options={courseOptions}
+              placeholder={
+                educationLevel ? `Select ${educationLevel} Course` : 'Select Education Level first'
+              }
+              error={fieldErrors.course}
+            />
 
-            <label className="block text-xs font-semibold text-slate-600">
-              Study Year
-              <input
-                type="number"
-                min={1}
-                max={10}
-                value={studyYear}
-                onChange={(e) => setStudyYear(e.target.value)}
-                placeholder="1 - 10"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-              />
-            </label>
+            <SearchableSelect
+              label="Current Study Year"
+              required
+              disabled={!educationLevel || !course}
+              value={studyYear}
+              onChange={(val) => {
+                setStudyYear(val)
+                setFieldErrors((prev) => ({ ...prev, studyYear: undefined }))
+              }}
+              options={studyYearOptions}
+              placeholder={
+                !educationLevel
+                  ? 'Select Education Level first'
+                  : !course
+                    ? 'Select Course / Stream first'
+                    : 'Select Current Study Year'
+              }
+              error={fieldErrors.studyYear}
+            />
 
-            <label className="block text-xs font-semibold text-slate-600 sm:col-span-2">
-              State / UT
-              <input
-                value={state}
-                onChange={(e) => setState(e.target.value)}
-                placeholder="e.g. Karnataka, Maharashtra, Delhi"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-              />
-            </label>
+            <SearchableSelect
+              label="State / UT"
+              required
+              searchable
+              searchPlaceholder="Type to search 28 states & 8 UTs..."
+              value={state}
+              onChange={(val) => {
+                setState(val)
+                setFieldErrors((prev) => ({ ...prev, state: undefined }))
+              }}
+              options={LOCATION_SELECT_OPTIONS}
+              placeholder="Select State / Union Territory"
+              error={fieldErrors.state}
+            />
 
-            <label className="block text-xs font-semibold text-slate-600">
-              Category
-              <select
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SearchableSelect
+                label="Category"
+                required
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-              >
-                <option value="">Select / Prefer not to say</option>
-                {SCHOLARSHIP_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={(val) => {
+                  setCategory(val)
+                  setFieldErrors((prev) => ({ ...prev, category: undefined }))
+                }}
+                options={categoryOptions}
+                placeholder="Select Category"
+                error={fieldErrors.category}
+              />
 
-            <label className="block text-xs font-semibold text-slate-600">
-              Gender <span className="font-normal text-slate-400">(optional)</span>
-              <select
+              <SearchableSelect
+                label="Gender"
+                optionalHint="optional"
+                allowClear
                 value={gender}
-                onChange={(e) => setGender(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-              >
-                <option value="">Skip / Not specified</option>
-                <option value="Female">Female</option>
-                <option value="Male">Male</option>
-                <option value="Other">Other</option>
-              </select>
-            </label>
-
-            <label className="block text-xs font-semibold text-slate-600">
-              Annual Family Income (INR)
-              <input
-                type="number"
-                min={0}
-                value={annualIncome}
-                onChange={(e) => setAnnualIncome(e.target.value)}
-                placeholder="e.g. 400000"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                onChange={setGender}
+                options={genderOptions}
+                placeholder="Select Gender"
               />
-            </label>
+            </div>
 
-            <label className="block text-xs font-semibold text-slate-600">
-              Academic Percentage (%)
-              <input
-                type="number"
-                min={0}
-                max={100}
-                step="0.1"
-                value={academicPercentage}
-                onChange={(e) => setAcademicPercentage(e.target.value)}
-                placeholder="e.g. 82.5"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-              />
-            </label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-slate-700">
+                Annual Family Income (INR)
+                <input
+                  type="number"
+                  min={0}
+                  value={annualIncome}
+                  onChange={(e) => setAnnualIncome(e.target.value)}
+                  placeholder="e.g. 400000"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 hover:border-slate-300 hover:bg-white focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:outline-none"
+                />
+              </label>
+
+              <label className="block text-xs font-semibold text-slate-700">
+                Academic Percentage (%)
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.1"
+                  value={academicPercentage}
+                  onChange={(e) => setAcademicPercentage(e.target.value)}
+                  placeholder="e.g. 82.5"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 hover:border-slate-300 hover:bg-white focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:outline-none"
+                />
+              </label>
+            </div>
           </div>
 
           <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
@@ -242,28 +355,50 @@ export function EligibilityPage() {
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
-          >
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            {loading ? 'Checking Eligibility...' : 'Check Eligibility'}
-          </button>
+          <div className="flex flex-col gap-2.5">
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
+            >
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4" />
+              )}
+              {loading ? 'Checking Eligibility...' : 'Check Eligibility'}
+            </button>
+
+            {user && (
+              <button
+                type="button"
+                onClick={saveToProfile}
+                disabled={savingProfile}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+              >
+                {savingProfile ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                Save Details to My Profile
+              </button>
+            )}
+          </div>
         </form>
 
         <div className="lg:col-span-7">
           {!result ? (
-            <div className="flex h-full min-h-[320px] flex-col items-center justify-center rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center">
+            <div className="flex h-full min-h-[340px] flex-col items-center justify-center rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center">
               <Sparkles className="h-10 w-10 text-blue-500" />
               <h3 className="mt-4 text-lg font-bold text-slate-900">Ready when you are</h3>
               <p className="mt-1 max-w-sm text-sm text-slate-500">
-                Enter your details and click Check Eligibility to get a rule-by-rule breakdown for
-                every published scholarship.
+                Complete your student details and click Check Eligibility to get a rule-by-rule
+                breakdown for every published scholarship.
               </p>
             </div>
           ) : (
-            <div className="space-y-5 animate-fade-in">
+            <div className="animate-fade-in space-y-5">
               <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
                 <StatusBadge label={result.result} className="text-sm" />
                 <p className="mt-2 text-sm font-medium text-slate-700">{result.reason}</p>
