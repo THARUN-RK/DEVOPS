@@ -1,5 +1,5 @@
 export type UserRole = 'student' | 'admin'
-export type ProviderType = 'Government' | 'Private'
+export type ProviderType = 'Government' | 'Private' | 'Corporate'
 export type EligibleGender = 'All' | 'Female' | 'Male' | 'Other'
 
 export interface User {
@@ -94,9 +94,27 @@ export interface ScholarshipStats {
   total: number
   government: number
   private: number
+  corporate: number
+  verified: number
+  demo: number
   upcoming_deadlines: number
   total_award_pool: number
   sources: string[]
+}
+
+export interface PortalStatus {
+  name: string
+  provider_type: string
+  url: string
+  integration_mode: string
+  api_status: string
+  record_count: number
+  verified_count: number
+}
+
+export interface SourcesStatusResponse {
+  total_published: number
+  portals: PortalStatus[]
 }
 
 export interface ScholarshipListResponse {
@@ -171,6 +189,10 @@ export interface AdminDashboard {
   drafts: number
   government: number
   private: number
+  corporate: number
+  verified: number
+  demo: number
+  expired: number
   applications: number
   saved_total: number
   expiring_30_days: number

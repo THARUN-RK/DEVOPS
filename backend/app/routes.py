@@ -19,6 +19,7 @@ from .schemas import (
     LoginRequest,
     ProfileUpdate,
     ScholarshipBase,
+    ScholarshipImportRequest,
     ScholarshipResponse,
     TokenResponse,
     UserCreate,
@@ -348,20 +349,88 @@ def update_profile(data: ProfileUpdate, user: User = Depends(get_current_user), 
 # ---------------- Scholarships Discovery ----------------
 
 
+EXTERNAL_PORTALS = [
+    {
+        "name": "National Scholarship Portal",
+        "provider_type": "Government",
+        "url": "https://scholarships.gov.in/All-Scholarships",
+        "integration_mode": "Verified Reference & Admin Import",
+        "api_status": "No open public API (authorized departmental access only)",
+    },
+    {
+        "name": "Karnataka SSP",
+        "provider_type": "Government",
+        "url": "https://ssp.karnataka.gov.in/",
+        "integration_mode": "Verified Reference & Admin Import",
+        "api_status": "No open public API (state portal auth required)",
+    },
+    {
+        "name": "AICTE",
+        "provider_type": "Government",
+        "url": "https://www.aicte.gov.in/",
+        "integration_mode": "Verified Reference & Admin Import",
+        "api_status": "No open public API (applications processed via NSP)",
+    },
+    {
+        "name": "Buddy4Study",
+        "provider_type": "Private / Corporate",
+        "url": "https://www.buddy4study.com/scholarships",
+        "integration_mode": "Verified Reference & Admin Import",
+        "api_status": "Closed platform (no public API; scraping prohibited by Terms)",
+    },
+    {
+        "name": "Vidyasaarathi",
+        "provider_type": "Private / Corporate",
+        "url": "https://www.vidyasaarathi.co.in/",
+        "integration_mode": "Verified Reference & Admin Import",
+        "api_status": "Closed CSR platform (no public API; scraping prohibited by Terms)",
+    },
+]
+
+
+@router.get("/api/sources/status")
+def sources_status(db: Session = Depends(get_db)):
+    published = db.query(Scholarship).filter(Scholarship.is_published == True).all()
+    counts = Counter(s.official_source or "" for s in published)
+    return {
+        "total_published": len(published),
+        "portals": [
+            {
+                **portal,
+                "record_count": counts.get(portal["name"], 0),
+                "verified_count": sum(
+                    1
+                    for s in published
+                    if s.official_source == portal["name"]
+                    and s.verification_status in ("Official Reference", "Verified")
+                ),
+            }
+            for portal in EXTERNAL_PORTALS
+        ],
+    }
+
+
 @router.get("/api/scholarships/stats")
 def scholarship_stats(db: Session = Depends(get_db)):
     published = db.query(Scholarship).filter(Scholarship.is_published == True).all()
     today = date.today()
     gov_count = sum(1 for s in published if (s.provider_type or "Government").lower() == "government")
     priv_count = sum(1 for s in published if (s.provider_type or "").lower() == "private")
+    corp_count = sum(1 for s in published if (s.provider_type or "").lower() == "corporate")
     upcoming_count = sum(
         1 for s in published if s.application_deadline and s.application_deadline >= today
+    )
+    verified_count = sum(
+        1 for s in published if s.verification_status in ("Official Reference", "Verified")
     )
     sources = sorted({s.official_source for s in published if s.official_source})
     return {
         "total": len(published),
         "government": gov_count,
         "private": priv_count,
+        "corporate": corp_count,
+        "verified": verified_count,
+        "demo": len(published) - verified_count,
         "upcoming_deadlines": upcoming_count,
         "total_award_pool": sum(s.amount for s in published),
         "sources": sources,
@@ -392,7 +461,7 @@ def scholarship_filters(db: Session = Depends(get_db)):
         if s.official_source:
             sources_set.add(s.official_source.strip())
     return {
-        "provider_types": ["Government", "Private"],
+        "provider_types": ["Government", "Private", "Corporate"],
         "education_levels": levels,
         "states": sorted(states_set),
         "courses": sorted(courses_set),
@@ -901,6 +970,12 @@ def admin_dashboard(user: User = Depends(require_admin), db: Session = Depends(g
         "drafts": len([s for s in scholarships if not s.is_published]),
         "government": provider_counts.get("Government", 0),
         "private": provider_counts.get("Private", 0),
+        "corporate": provider_counts.get("Corporate", 0),
+        "verified": sum(1 for s in scholarships if s.verification_status in ("Official Reference", "Verified")),
+        "demo": sum(1 for s in scholarships if s.verification_status == "DEMO DATA"),
+        "expired": sum(
+            1 for s in scholarships if s.application_deadline and s.application_deadline < today
+        ),
         "applications": len(apps),
         "saved_total": saved_count,
         "expiring_30_days": len(expiring_soon),
@@ -909,9 +984,79 @@ def admin_dashboard(user: User = Depends(require_admin), db: Session = Depends(g
         ],
         "scholarships_by_level": [{"level": lvl, "count": cnt} for lvl, cnt in sorted(level_counts.items())],
         "scholarships_by_provider": [
-            {"provider": p, "count": provider_counts.get(p, 0)} for p in ("Government", "Private")
+            {"provider": p, "count": provider_counts.get(p, 0)}
+            for p in ("Government", "Private", "Corporate")
         ],
     }
+
+
+@router.post("/api/admin/scholarships/import")
+def admin_import_scholarships(
+    data: ScholarshipImportRequest,
+    user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    imported = 0
+    updated = 0
+    skipped = 0
+    for rec in data.records:
+        existing = (
+            db.query(Scholarship)
+            .filter(
+                func.lower(Scholarship.title) == rec.title.strip().lower(),
+                func.lower(Scholarship.official_source) == rec.official_source.strip().lower(),
+            )
+            .first()
+        )
+        if existing:
+            if data.update_existing:
+                for key, value in rec.model_dump().items():
+                    setattr(existing, key, value)
+                updated += 1
+            else:
+                skipped += 1
+            continue
+        db.add(Scholarship(**rec.model_dump()))
+        imported += 1
+    db.commit()
+    return {"imported": imported, "updated": updated, "skipped": skipped}
+
+
+@router.delete("/api/admin/scholarships/expired")
+def admin_delete_expired_scholarships(
+    user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    today = date.today()
+    expired = (
+        db.query(Scholarship)
+        .filter(
+            Scholarship.application_deadline.is_not(None),
+            Scholarship.application_deadline < today,
+        )
+        .all()
+    )
+    count = len(expired)
+    for item in expired:
+        db.delete(item)
+    db.commit()
+    return {"deleted": count}
+
+
+@router.post("/api/admin/scholarships/{scholarship_id}/verify")
+def admin_verify_scholarship(
+    scholarship_id: int,
+    user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    item = db.get(Scholarship, scholarship_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Scholarship not found")
+    item.verification_status = "Verified"
+    item.last_verified_at = date.today()
+    db.commit()
+    db.refresh(item)
+    return _serialize_scholarship(item)
 
 
 @router.get("/api/admin/scholarships")

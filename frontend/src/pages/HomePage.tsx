@@ -17,16 +17,16 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { API_URL, api, IS_API_CONFIGURED } from '../lib/api'
-import type { Scholarship, ScholarshipStats } from '../lib/types'
+import type { Scholarship, ScholarshipStats, SourcesStatusResponse } from '../lib/types'
 import { formatDate, formatINR, getDeadlineMeta } from '../lib/format'
 import { ScholarshipCard } from '../components/ScholarshipCard'
 
 const OFFICIAL_PORTALS = [
-  { name: 'National Scholarship Portal', type: 'Government', url: 'https://scholarships.gov.in/' },
-  { name: 'Karnataka SSP', type: 'Government', url: 'https://ssp.karnataka.gov.in/' },
-  { name: 'AICTE Schemes', type: 'Government', url: 'https://www.aicte.gov.in/' },
-  { name: 'Buddy4Study', type: 'Private', url: 'https://www.buddy4study.com/scholarships' },
-  { name: 'Vidyasaarathi', type: 'Private', url: 'https://www.vidyasaarathi.co.in/' },
+  { name: 'National Scholarship Portal', provider_type: 'Government', url: 'https://scholarships.gov.in/All-Scholarships' },
+  { name: 'Karnataka SSP', provider_type: 'Government', url: 'https://ssp.karnataka.gov.in/' },
+  { name: 'AICTE Schemes', provider_type: 'Government', url: 'https://www.aicte.gov.in/' },
+  { name: 'Buddy4Study', provider_type: 'Private / Corporate', url: 'https://www.buddy4study.com/scholarships' },
+  { name: 'Vidyasaarathi', provider_type: 'Private / Corporate', url: 'https://www.vidyasaarathi.co.in/' },
 ]
 
 const FAQS = [
@@ -54,6 +54,7 @@ export function HomePage() {
   const [featured, setFeatured] = useState<Scholarship[]>([])
   const [deadlines, setDeadlines] = useState<Scholarship[]>([])
   const [stats, setStats] = useState<ScholarshipStats | null>(null)
+  const [sources, setSources] = useState<SourcesStatusResponse | null>(null)
   const [apiOnline, setApiOnline] = useState<boolean | null>(IS_API_CONFIGURED ? null : false)
   const [loading, setLoading] = useState(IS_API_CONFIGURED)
   const [openFaq, setOpenFaq] = useState<number | null>(0)
@@ -68,7 +69,8 @@ export function HomePage() {
       api.get<Scholarship[]>('/api/scholarships/featured'),
       api.get<Scholarship[]>('/api/scholarships/deadlines', { params: { days: 180, limit: 4 } }),
       api.get<ScholarshipStats>('/api/scholarships/stats'),
-    ]).then(([featRes, deadRes, statsRes]) => {
+      api.get<SourcesStatusResponse>('/api/sources/status'),
+    ]).then(([featRes, deadRes, statsRes, srcRes]) => {
       if (!active) return
       let ok = false
       if (featRes.status === 'fulfilled') {
@@ -81,6 +83,10 @@ export function HomePage() {
       }
       if (statsRes.status === 'fulfilled') {
         setStats(statsRes.value.data)
+        ok = true
+      }
+      if (srcRes.status === 'fulfilled') {
+        setSources(srcRes.value.data)
         ok = true
       }
       setApiOnline(ok)
@@ -220,9 +226,11 @@ export function HomePage() {
             </p>
           </div>
           <div className="py-6 text-center">
-            <p className="text-2xl font-extrabold text-violet-600">{stats ? stats.private : '—'}</p>
+            <p className="text-2xl font-extrabold text-violet-600">
+              {stats ? stats.private + stats.corporate : '—'}
+            </p>
             <p className="mt-1 text-xs font-semibold tracking-wide text-slate-500 uppercase">
-              Private Scholarships
+              Private & Corporate
             </p>
           </div>
           <div className="py-6 text-center">
@@ -275,34 +283,45 @@ export function HomePage() {
                 <Building2 className="h-6 w-6" />
               </span>
               <h2 className="mt-4 text-xl font-extrabold text-slate-900 group-hover:text-violet-700">
-                Private Scholarships
+                Private & Corporate Scholarships
               </h2>
               <p className="mt-1.5 text-sm text-slate-600">
-                Foundation and corporate grants referenced from Buddy4Study and Vidyasaarathi.
+                Foundation and CSR grants referenced from Buddy4Study and Vidyasaarathi.
               </p>
               <p className="mt-4 inline-flex items-center gap-1.5 text-sm font-bold text-violet-700">
-                Browse {stats ? stats.private : ''} grants <ArrowRight className="h-4 w-4" />
+                Browse {stats ? stats.private + stats.corporate : ''} grants{' '}
+                <ArrowRight className="h-4 w-4" />
               </p>
             </div>
           </Link>
         </div>
 
-        {/* Official Reference Portals */}
-        <div className="mt-6 rounded-2xl border border-slate-200 bg-white px-5 py-4">
-          <p className="text-xs font-bold tracking-wider text-slate-500 uppercase">
-            Official Reference Portals (Always verify final criteria & deadlines on the provider site)
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {OFFICIAL_PORTALS.map((portal) => (
+        {/* Official Reference Portals (live status from /api/sources/status) */}
+        <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold tracking-wider text-slate-600 uppercase">
+              External Scholarship Portals & Integration Status
+            </p>
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+              No unauthorized scraping · Official links & verified imports
+            </span>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {(sources?.portals || OFFICIAL_PORTALS.map((p) => ({ ...p, record_count: 0, verified_count: 0, api_status: '' }))).map((portal) => (
               <a
                 key={portal.name}
                 href={portal.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-left transition hover:border-blue-300 hover:bg-blue-50/50"
               >
-                {portal.name}
-                <ExternalLink className="h-3 w-3 opacity-60" />
+                <div className="flex items-start justify-between gap-1">
+                  <span className="text-xs font-bold text-slate-900">{portal.name}</span>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                </div>
+                <p className="mt-2 text-[11px] font-semibold text-blue-700">
+                  {sources ? `${portal.record_count} listing(s)` : portal.provider_type}
+                </p>
               </a>
             ))}
           </div>

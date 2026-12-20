@@ -1,5 +1,6 @@
 export function formatINR(amount: number | null | undefined): string {
   if (amount == null || Number.isNaN(amount)) return '—'
+  if (Number(amount) === 0) return 'Fee Reimbursement / Variable'
   return `₹${Number(amount).toLocaleString('en-IN')}`
 }
 

@@ -315,7 +315,7 @@ export function ScholarshipDetailPage() {
                 rel="noopener noreferrer"
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700"
               >
-                Apply on Official Portal <ExternalLink className="h-4 w-4" />
+                Apply Now (Official Portal) <ExternalLink className="h-4 w-4" />
               </a>
               <button
                 type="button"

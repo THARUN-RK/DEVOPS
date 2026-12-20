@@ -125,7 +125,7 @@ def test_registration_login_and_me(client: TestClient):
 def test_profile_recommendations_and_dashboard(client: TestClient):
     headers = register_student(client)
     empty_dash = client.get("/api/student/dashboard", headers=headers).json()
-    assert empty_dash["total_available"] == 12
+    assert empty_dash["total_available"] == 24
     assert empty_dash["eligible_scholarships"] == 0  # income & % not yet provided
     assert empty_dash["recommendation_engine"] == "rule-based"
     assert len(empty_dash["recent"]) == 3
@@ -167,20 +167,33 @@ def test_profile_recommendations_and_dashboard(client: TestClient):
 
 def test_scholarship_stats_provider_type_category_and_deadlines(client: TestClient):
     stats = client.get("/api/scholarships/stats").json()
-    assert stats["total"] == 12
-    assert stats["government"] + stats["private"] == stats["total"]
+    assert stats["total"] == 24
+    assert stats["government"] + stats["private"] + stats["corporate"] == stats["total"]
+    assert stats["verified"] == 12
+    assert stats["demo"] == 12
     assert "National Scholarship Portal" in stats["sources"]
+    assert "Karnataka SSP" in stats["sources"]
+    assert "AICTE" in stats["sources"]
     assert "Buddy4Study" in stats["sources"]
+    assert "Vidyasaarathi" in stats["sources"]
 
-    gov = client.get("/api/scholarships", params={"provider_type": "Government"}).json()
+    sources = client.get("/api/sources/status").json()
+    assert len(sources["portals"]) == 5
+    assert sources["total_published"] == 24
+
+    gov = client.get("/api/scholarships", params={"provider_type": "Government", "page_size": 50}).json()
     assert gov["total"] == stats["government"]
     assert all(s["provider_type"] == "Government" for s in gov["items"])
 
-    priv = client.get("/api/scholarships", params={"provider_type": "Private"}).json()
+    priv = client.get("/api/scholarships", params={"provider_type": "Private", "page_size": 50}).json()
     assert priv["total"] == stats["private"]
     assert all(s["provider_type"] == "Private" for s in priv["items"])
 
-    cat = client.get("/api/scholarships", params={"category": "SC"}).json()
+    corp = client.get("/api/scholarships", params={"provider_type": "Corporate", "page_size": 50}).json()
+    assert corp["total"] == stats["corporate"]
+    assert all(s["provider_type"] == "Corporate" for s in corp["items"])
+
+    cat = client.get("/api/scholarships", params={"category": "SC", "page_size": 50}).json()
     assert cat["total"] >= 1
 
     sorted_amt = client.get("/api/scholarships", params={"sort": "amount", "page_size": 5}).json()
@@ -188,7 +201,7 @@ def test_scholarship_stats_provider_type_category_and_deadlines(client: TestClie
     assert amounts == sorted(amounts, reverse=True)
 
     filters = client.get("/api/scholarships/filters").json()
-    assert filters["provider_types"] == ["Government", "Private"]
+    assert filters["provider_types"] == ["Government", "Private", "Corporate"]
     assert "Karnataka" in filters["states"]
 
     deadlines = client.get("/api/scholarships/deadlines", params={"days": 365}).json()
@@ -350,9 +363,42 @@ def test_admin_auth_crud_and_unpublished_protection(client: TestClient):
     assert client.get(f"/api/scholarships/{new_id}", headers=admin_headers).status_code == 200
 
     adm_dash = client.get("/api/admin/dashboard", headers=admin_headers).json()
-    assert adm_dash["scholarships"] == 13
-    assert adm_dash["government"] + adm_dash["private"] == 13
-    assert len(adm_dash["scholarships_by_provider"]) == 2
+    assert adm_dash["scholarships"] == 25
+    assert adm_dash["government"] + adm_dash["private"] + adm_dash["corporate"] == 25
+    assert len(adm_dash["scholarships_by_provider"]) == 3
+
+    # Verify action
+    ver = client.post(f"/api/admin/scholarships/{new_id}/verify", headers=admin_headers)
+    assert ver.status_code == 200
+    assert ver.json()["verification_status"] == "Verified"
+
+    # Bulk import & duplicate skip + expired cleanup
+    imp_payload = {
+        "records": [
+            {
+                "title": "Expired Imported Test Grant",
+                "organization": "Test Org",
+                "provider_type": "Private",
+                "official_source": "Buddy4Study",
+                "description": "Test expired scholarship record for automated cleanup.",
+                "amount": 10000,
+                "education_level": "Undergraduate",
+                "eligibility_details": "Test criteria.",
+                "required_documents": "Test docs.",
+                "application_deadline": (date.today() - timedelta(days=5)).isoformat(),
+                "official_url": "https://www.buddy4study.com/scholarships",
+                "verification_status": "Official Reference",
+            }
+        ]
+    }
+    imp1 = client.post("/api/admin/scholarships/import", headers=admin_headers, json=imp_payload)
+    assert imp1.status_code == 200
+    assert imp1.json() == {"imported": 1, "updated": 0, "skipped": 0}
+    imp2 = client.post("/api/admin/scholarships/import", headers=admin_headers, json=imp_payload)
+    assert imp2.json() == {"imported": 0, "updated": 0, "skipped": 1}
+    cleaned = client.delete("/api/admin/scholarships/expired", headers=admin_headers)
+    assert cleaned.status_code == 200
+    assert cleaned.json()["deleted"] == 1
 
     assert client.delete(f"/api/admin/scholarships/{new_id}", headers=admin_headers).status_code == 204
     assert client.get(f"/api/scholarships/{new_id}", headers=admin_headers).status_code == 404

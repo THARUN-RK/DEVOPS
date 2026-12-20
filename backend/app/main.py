@@ -14,6 +14,7 @@ from .core.security import hash_password
 from .database import Base, SessionLocal, engine
 from .models import Scholarship, User
 from .routes import router
+from .seed_official import VERIFIED_OFFICIAL_SCHOLARSHIPS
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("scholarconnect")
@@ -115,6 +116,24 @@ def backfill_demo_metadata():
                 changed = True
         if changed:
             db.commit()
+    finally:
+        db.close()
+
+
+def seed_official_references():
+    """Idempotently add verified, officially published Indian scholarship references without overwriting existing records."""
+    db = SessionLocal()
+    try:
+        existing_titles = {row[0].strip().lower() for row in db.query(Scholarship.title).all()}
+        added = 0
+        for rec in VERIFIED_OFFICIAL_SCHOLARSHIPS:
+            if rec["title"].strip().lower() in existing_titles:
+                continue
+            db.add(Scholarship(**rec))
+            added += 1
+        if added:
+            db.commit()
+            logger.info("seeded_official_references count=%s", added)
     finally:
         db.close()
 
@@ -395,6 +414,7 @@ def seed_demo():
     finally:
         db.close()
     backfill_demo_metadata()
+    seed_official_references()
 
 
 def seed_admin():

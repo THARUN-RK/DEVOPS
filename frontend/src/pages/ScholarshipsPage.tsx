@@ -166,23 +166,92 @@ export function ScholarshipsPage() {
         </p>
       </div>
 
-      {/* Quick Provider Type Toggle */}
+      {/* Quick Source & Category Filter Tabs */}
       <div className="mt-6 flex flex-wrap gap-2">
-        {['', 'Government', 'Private'].map((type) => (
-          <button
-            key={type || 'all'}
-            type="button"
-            onClick={() => {
-              setProviderType(type)
+        {[
+          { label: 'All Scholarships', active: !providerType && !stateFilter && !educationLevel, apply: () => resetFilters() },
+          {
+            label: 'Government Scholarships',
+            active: providerType === 'Government' && !stateFilter && !educationLevel,
+            apply: () => {
+              setProviderType('Government')
+              setStateFilter('')
+              setEducationLevel('')
               setPage(1)
-            }}
-            className={`rounded-full px-4 py-2 text-xs font-bold transition ${
-              providerType === type
+            },
+          },
+          {
+            label: 'Karnataka Scholarships',
+            active: stateFilter === 'Karnataka' && !providerType && !educationLevel,
+            apply: () => {
+              setProviderType('')
+              setStateFilter('Karnataka')
+              setEducationLevel('')
+              setPage(1)
+            },
+          },
+          {
+            label: 'Private Scholarships',
+            active: providerType === 'Private' && !stateFilter && !educationLevel,
+            apply: () => {
+              setProviderType('Private')
+              setStateFilter('')
+              setEducationLevel('')
+              setPage(1)
+            },
+          },
+          {
+            label: 'Corporate Scholarships',
+            active: providerType === 'Corporate' && !stateFilter && !educationLevel,
+            apply: () => {
+              setProviderType('Corporate')
+              setStateFilter('')
+              setEducationLevel('')
+              setPage(1)
+            },
+          },
+          {
+            label: 'Engineering Scholarships',
+            active: educationLevel === 'Engineering' && !providerType && !stateFilter,
+            apply: () => {
+              setProviderType('')
+              setStateFilter('')
+              setEducationLevel('Engineering')
+              setPage(1)
+            },
+          },
+          {
+            label: 'Undergraduate Scholarships',
+            active: educationLevel === 'Undergraduate' && !providerType && !stateFilter,
+            apply: () => {
+              setProviderType('')
+              setStateFilter('')
+              setEducationLevel('Undergraduate')
+              setPage(1)
+            },
+          },
+          {
+            label: 'Postgraduate Scholarships',
+            active: educationLevel === 'Postgraduate' && !providerType && !stateFilter,
+            apply: () => {
+              setProviderType('')
+              setStateFilter('')
+              setEducationLevel('Postgraduate')
+              setPage(1)
+            },
+          },
+        ].map((tab) => (
+          <button
+            key={tab.label}
+            type="button"
+            onClick={tab.apply}
+            className={`rounded-full px-3.5 py-2 text-xs font-bold transition ${
+              tab.active
                 ? 'bg-slate-900 text-white shadow-sm'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                : 'border border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700'
             }`}
           >
-            {type || 'All Sources (Gov + Private)'}
+            {tab.label}
           </button>
         ))}
       </div>

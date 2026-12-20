@@ -11,6 +11,7 @@ import {
 test('formatINR formats Indian currency values cleanly', () => {
   assert.equal(formatINR(50000), '₹50,000')
   assert.equal(formatINR(150000), '₹1,50,000')
+  assert.equal(formatINR(0), 'Fee Reimbursement / Variable')
   assert.equal(formatINR(null), '—')
   assert.equal(formatINR(undefined), '—')
 })

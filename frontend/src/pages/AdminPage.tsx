@@ -13,12 +13,14 @@ import {
 } from 'recharts'
 import {
   BookOpen,
+  CheckCircle2,
   ClipboardList,
   Loader2,
   Pencil,
   Plus,
   ShieldCheck,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react'
@@ -40,7 +42,7 @@ const COLORS = ['#2563eb', '#10b981', '#f59e0b', '#6366f1', '#ec4899', '#64748b'
 interface ScholarshipFormState {
   title: string
   organization: string
-  provider_type: 'Government' | 'Private'
+  provider_type: 'Government' | 'Private' | 'Corporate'
   official_source: string
   description: string
   amount: string
@@ -100,6 +102,12 @@ export function AdminPage() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [form, setForm] = useState<ScholarshipFormState>(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
+
+  const [importOpen, setImportOpen] = useState(false)
+  const [importText, setImportText] = useState('')
+  const [updateExisting, setUpdateExisting] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [cleaningExpired, setCleaningExpired] = useState(false)
 
   const loadAll = useCallback(async () => {
     setLoading(true)
@@ -212,6 +220,60 @@ export function AdminPage() {
     }
   }
 
+  const handleVerifyScholarship = async (s: Scholarship) => {
+    try {
+      await api.post(`/api/admin/scholarships/${s.id}/verify`)
+      showToast(`Verified "${s.title}" (${new Date().toISOString().slice(0, 10)}).`, 'success')
+      await loadAll()
+    } catch (err) {
+      showToast(extractErrorMessage(err), 'error')
+    }
+  }
+
+  const handleRemoveExpired = async () => {
+    if (!window.confirm('Remove all scholarships whose deadline has already passed?')) return
+    setCleaningExpired(true)
+    try {
+      const { data } = await api.delete<{ deleted: number }>('/api/admin/scholarships/expired')
+      showToast(`Removed ${data.deleted} expired scholarship(s).`, 'success')
+      await loadAll()
+    } catch (err) {
+      showToast(extractErrorMessage(err), 'error')
+    } finally {
+      setCleaningExpired(false)
+    }
+  }
+
+  const handleBulkImport = async (e: FormEvent) => {
+    e.preventDefault()
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(importText)
+    } catch {
+      showToast('Invalid JSON format. Provide a JSON array of scholarship objects.', 'error')
+      return
+    }
+    const records = Array.isArray(parsed) ? parsed : [parsed]
+    setImporting(true)
+    try {
+      const { data } = await api.post<{ imported: number; updated: number; skipped: number }>(
+        '/api/admin/scholarships/import',
+        { records, update_existing: updateExisting },
+      )
+      showToast(
+        `Import complete: ${data.imported} added, ${data.updated} updated, ${data.skipped} skipped.`,
+        'success',
+      )
+      setImportOpen(false)
+      setImportText('')
+      await loadAll()
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Bulk import failed validation.'), 'error')
+    } finally {
+      setImporting(false)
+    }
+  }
+
   const handleRoleToggle = async (target: AdminUser) => {
     const nextRole: UserRole = target.role === 'admin' ? 'student' : 'admin'
     try {
@@ -245,13 +307,31 @@ export function AdminPage() {
             Manage scholarships, monitor student applications, and control user roles.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-blue-700"
-        >
-          <Plus className="h-4 w-4" /> Add Scholarship
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleRemoveExpired}
+            disabled={cleaningExpired}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            {cleaningExpired ? 'Cleaning...' : `Remove Expired (${stats?.expired ?? 0})`}
+          </button>
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
+          >
+            <Upload className="h-3.5 w-3.5" /> Bulk Import JSON
+          </button>
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-blue-700"
+          >
+            <Plus className="h-4 w-4" /> Add Scholarship
+          </button>
+        </div>
       </div>
 
       {/* Tabs */}
@@ -287,7 +367,11 @@ export function AdminPage() {
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {[
               { label: 'Total Users', value: stats.users, sub: `${stats.students} students · ${stats.admins} admins` },
-              { label: 'Scholarships', value: stats.scholarships, sub: `${stats.government} Gov · ${stats.private} Private` },
+              {
+                label: 'Scholarships',
+                value: stats.scholarships,
+                sub: `${stats.government} Gov · ${stats.private} Private · ${stats.corporate} Corp`,
+              },
               { label: 'Applications', value: stats.applications, sub: `${stats.saved_total} bookmarks total` },
               { label: 'Closing in 30d', value: stats.expiring_30_days, sub: 'Published deadlines soon' },
             ].map((card) => (
@@ -403,6 +487,15 @@ export function AdminPage() {
                     </td>
                     <td className="px-4 py-3.5 text-right">
                       <div className="inline-flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleVerifyScholarship(s)}
+                          className="rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-emerald-700 hover:bg-emerald-100"
+                          title="Mark verified today"
+                          aria-label="Verify scholarship"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => openEdit(s)}
@@ -578,13 +671,14 @@ export function AdminPage() {
                   onChange={(e) =>
                     setForm((f) => ({
                       ...f,
-                      provider_type: e.target.value as 'Government' | 'Private',
+                      provider_type: e.target.value as 'Government' | 'Private' | 'Corporate',
                     }))
                   }
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
                 >
                   <option value="Government">Government</option>
                   <option value="Private">Private</option>
+                  <option value="Corporate">Corporate</option>
                 </select>
               </label>
               <label className="block text-xs font-semibold text-slate-600">
@@ -755,6 +849,7 @@ export function AdminPage() {
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
                 >
                   <option value="Verified">Verified</option>
+                  <option value="Official Reference">Official Reference</option>
                   <option value="DEMO DATA">DEMO DATA</option>
                 </select>
               </label>
@@ -792,6 +887,102 @@ export function AdminPage() {
                 >
                   {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                   {editingId ? 'Save Changes' : 'Create Scholarship'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Import Modal */}
+      {importOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <h2 className="text-xl font-bold text-slate-900">Import Verified Scholarships (JSON)</h2>
+              <button
+                type="button"
+                onClick={() => setImportOpen(false)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                aria-label="Close import modal"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleBulkImport} className="mt-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                <span>Paste a JSON array of verified scholarship objects from official sources.</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setImportText(
+                      JSON.stringify(
+                        [
+                          {
+                            title: 'Sample Verified Scheme',
+                            organization: 'Official Provider Name',
+                            provider_type: 'Government',
+                            official_source: 'National Scholarship Portal',
+                            description: 'Replace with verified published scheme summary.',
+                            amount: 50000,
+                            education_level: 'Undergraduate',
+                            eligible_courses: 'All',
+                            eligible_states: '',
+                            eligible_categories: '',
+                            eligible_gender: 'All',
+                            maximum_income: 500000,
+                            minimum_percentage: 60,
+                            eligibility_details: 'Replace with official published criteria.',
+                            required_documents: 'Marksheets, income proof, Aadhaar',
+                            application_deadline: null,
+                            official_url: 'https://scholarships.gov.in/All-Scholarships',
+                            verification_status: 'Official Reference',
+                            is_published: true,
+                            featured: false,
+                          },
+                        ],
+                        null,
+                        2,
+                      ),
+                    )
+                  }
+                  className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 font-semibold text-blue-700 hover:bg-blue-100"
+                >
+                  Load Template
+                </button>
+              </div>
+              <textarea
+                required
+                rows={12}
+                value={importText}
+                onChange={(e) => setImportText(e.target.value)}
+                placeholder='[{"title": "...", "organization": "...", ...}]'
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+              />
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={updateExisting}
+                  onChange={(e) => setUpdateExisting(e.target.checked)}
+                  className="h-4 w-4 rounded text-blue-600"
+                />
+                Update existing records matching (title + official_source)
+              </label>
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={importing}
+                  className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                  {importing ? 'Importing...' : 'Import to PostgreSQL'}
                 </button>
               </div>
             </form>

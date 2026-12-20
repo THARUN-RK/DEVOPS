@@ -22,7 +22,7 @@ APPLICATION_STATUS_LIST: tuple[str, ...] = (
     "Rejected",
 )
 
-ProviderType = Literal["Government", "Private"]
+ProviderType = Literal["Government", "Private", "Corporate"]
 EligibleGender = Literal["All", "Female", "Male", "Other"]
 UserRole = Literal["student", "admin"]
 
@@ -141,3 +141,8 @@ class ApplicationUpdate(BaseModel):
 
 class AdminRoleUpdate(BaseModel):
     role: UserRole
+
+
+class ScholarshipImportRequest(BaseModel):
+    records: list[ScholarshipBase] = Field(min_length=1, max_length=200)
+    update_existing: bool = False
