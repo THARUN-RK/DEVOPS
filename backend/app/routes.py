@@ -1,5 +1,6 @@
 from collections import Counter
 from datetime import date, timedelta
+
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -283,7 +284,7 @@ def update_profile(data: ProfileUpdate, user: User = Depends(get_current_user), 
 
 @router.get("/api/scholarships/filters")
 def scholarship_filters(db: Session = Depends(get_db)):
-    items = db.query(Scholarship).filter(Scholarship.is_published == True).all()  # noqa: E712
+    items = db.query(Scholarship).filter(Scholarship.is_published == True).all()
     levels = sorted({s.education_level.strip() for s in items if s.education_level})
     states_set: set[str] = set()
     courses_set: set[str] = set()
@@ -307,7 +308,7 @@ def scholarship_filters(db: Session = Depends(get_db)):
 def featured_scholarships(db: Session = Depends(get_db)):
     items = (
         db.query(Scholarship)
-        .filter(Scholarship.is_published == True, Scholarship.featured == True)  # noqa: E712
+        .filter(Scholarship.is_published == True, Scholarship.featured == True)
         .order_by(Scholarship.application_deadline.asc())
         .limit(6)
         .all()
@@ -326,7 +327,7 @@ def upcoming_deadlines(
     items = (
         db.query(Scholarship)
         .filter(
-            Scholarship.is_published == True,  # noqa: E712
+            Scholarship.is_published == True,
             Scholarship.application_deadline.is_not(None),
             Scholarship.application_deadline >= today,
             Scholarship.application_deadline <= cutoff,
@@ -341,10 +342,10 @@ def upcoming_deadlines(
 @router.get("/api/scholarships/recommended")
 def recommended_scholarships(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     profile = user.profile
-    items = db.query(Scholarship).filter(Scholarship.is_published == True).all()  # noqa: E712
+    items = db.query(Scholarship).filter(Scholarship.is_published == True).all()
     scored = []
     for s in items:
-        result, matched, unmet, pending = evaluate_scholarship(
+        result, matched, _unmet, _pending = evaluate_scholarship(
             s,
             education_level=profile.education_level if profile else None,
             course=profile.course if profile else None,
@@ -378,7 +379,7 @@ def list_scholarships(
     sort: str = "deadline",
     db: Session = Depends(get_db),
 ):
-    query = db.query(Scholarship).filter(Scholarship.is_published == True)  # noqa: E712
+    query = db.query(Scholarship).filter(Scholarship.is_published == True)
     if q and q.strip():
         term = f"%{q.strip()}%"
         query = query.filter(
@@ -500,7 +501,7 @@ def eligibility_check(data: EligibilityRequest, db: Session = Depends(get_db)):
 
     scholarships = (
         db.query(Scholarship)
-        .filter(Scholarship.is_published == True)  # noqa: E712
+        .filter(Scholarship.is_published == True)
         .order_by(Scholarship.application_deadline.asc().nulls_last())
         .all()
     )
@@ -609,7 +610,6 @@ def unsave_scholarship(
     if item:
         db.delete(item)
         db.commit()
-    return None
 
 
 # ---------------- Applications ----------------
@@ -712,7 +712,6 @@ def delete_application(
         raise HTTPException(status_code=404, detail="Application record not found")
     db.delete(item)
     db.commit()
-    return None
 
 
 # ---------------- Student Dashboard ----------------
@@ -720,7 +719,7 @@ def delete_application(
 @router.get("/api/student/dashboard")
 def student_dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     profile = user.profile
-    published = db.query(Scholarship).filter(Scholarship.is_published == True).all()  # noqa: E712
+    published = db.query(Scholarship).filter(Scholarship.is_published == True).all()
     saved_count = db.query(SavedScholarship).filter_by(user_id=user.id).count()
     apps = db.query(Application).filter_by(user_id=user.id).all()
     today = date.today()
@@ -877,7 +876,6 @@ def admin_delete_scholarship(
         raise HTTPException(status_code=404, detail="Scholarship not found")
     db.delete(item)
     db.commit()
-    return None
 
 
 @router.get("/api/admin/users")

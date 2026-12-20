@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
 from urllib.parse import urlsplit
+
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 ApplicationStatus = Literal[

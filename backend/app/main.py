@@ -1,11 +1,13 @@
-from contextlib import asynccontextmanager
-from datetime import date, timedelta
 import logging
 import time
+from contextlib import asynccontextmanager
+from datetime import date, timedelta
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from .core.config import settings
 from .core.security import hash_password
@@ -333,7 +335,7 @@ def api_health():
     try:
         db.execute(text("SELECT 1"))
         return {"status": "ok", "database": "connected", "environment": settings.environment}
-    except Exception:
+    except (SQLAlchemyError, OSError):
         return {"status": "degraded", "database": "unreachable", "environment": settings.environment}
     finally:
         db.close()
@@ -345,7 +347,7 @@ def readiness():
     try:
         db.execute(text("SELECT 1"))
         return {"status": "ready", "database": "connected"}
-    except Exception as exc:
+    except (SQLAlchemyError, OSError) as exc:
         raise HTTPException(status_code=503, detail="Database unavailable") from exc
     finally:
         db.close()

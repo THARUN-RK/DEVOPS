@@ -1,6 +1,7 @@
-from datetime import date, timedelta
 import os
 import tempfile
+from datetime import date, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -11,9 +12,9 @@ os.environ["ENVIRONMENT"] = "test"
 os.environ["ADMIN_EMAIL"] = "admin@example.com"
 os.environ["ADMIN_PASSWORD"] = "AdminStrongPass123!"
 
-from app.core.config import normalize_database_url, normalize_origin, settings  # noqa: E402
-from app.database import Base, engine  # noqa: E402
-from app.main import app, seed_admin, seed_demo  # noqa: E402
+from app.core.config import normalize_database_url, normalize_origin, settings
+from app.database import Base, engine
+from app.main import app, seed_admin, seed_demo
 
 
 @pytest.fixture(autouse=True)
