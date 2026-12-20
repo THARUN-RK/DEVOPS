@@ -82,6 +82,9 @@ def test_config_normalizers():
 
 
 def test_health_and_metrics_endpoints(client: TestClient):
+    root_res = client.get("/")
+    assert root_res.status_code == 200
+    assert root_res.json()["status"] == "ok"
     assert client.get("/health").status_code == 200
     api_health = client.get("/api/health")
     assert api_health.status_code == 200

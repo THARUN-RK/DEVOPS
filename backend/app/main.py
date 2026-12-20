@@ -472,6 +472,21 @@ app.add_middleware(
 )
 
 
+@app.get("/")
+def root():
+    return {
+        "service": "ScholarConnect API",
+        "version": "2.0.0",
+        "status": "ok",
+        "frontend": "https://tharun-rk.github.io/DEVOPS/",
+        "docs": "/docs",
+        "health": "/health",
+        "readiness": "/api/health/ready",
+        "scholarships": "/api/scholarships",
+        "stats": "/api/scholarships/stats",
+    }
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "scholarconnect", "version": "2.0.0"}
