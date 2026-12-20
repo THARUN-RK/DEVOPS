@@ -46,13 +46,18 @@ class Settings(BaseSettings):
         candidates = [
             self.frontend_url,
             "https://tharun-rk.github.io",
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-            "http://localhost:4173",
-            "http://127.0.0.1:4173",
-            "http://localhost:3000",
-            "http://localhost",
         ]
+        if self.environment.lower() != "production":
+            candidates.extend(
+                [
+                    "http://localhost:5173",
+                    "http://127.0.0.1:5173",
+                    "http://localhost:4173",
+                    "http://127.0.0.1:4173",
+                    "http://localhost:3000",
+                    "http://localhost",
+                ]
+            )
         if self.cors_origins:
             candidates.extend(self.cors_origins.split(","))
         seen: list[str] = []

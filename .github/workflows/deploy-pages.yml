@@ -1,7 +1,9 @@
 name: Deploy Frontend to GitHub Pages
 
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -16,14 +18,32 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Validate production VITE_API_URL
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL || secrets.VITE_API_URL }}
+        run: |
+          if [ -z "$VITE_API_URL" ]; then
+            echo "::error::VITE_API_URL is not configured! Add your live Render backend URL in GitHub Settings -> Secrets and variables -> Actions -> Variables -> VITE_API_URL."
+            exit 1
+          fi
+          case "$VITE_API_URL" in
+            http://localhost*|https://localhost*|http://127.0.0.1*|https://127.0.0.1*)
+              echo "::error::VITE_API_URL cannot point to localhost ($VITE_API_URL) in a GitHub Pages production build."
+              exit 1
+              ;;
+          esac
+          echo "Using production VITE_API_URL: $VITE_API_URL"
       - name: Install dependencies
         working-directory: frontend
         run: npm ci
@@ -31,7 +51,7 @@ jobs:
         working-directory: frontend
         env:
           VITE_BASE_PATH: /DEVOPS/
-          VITE_API_URL: ${{ vars.VITE_API_URL || secrets.VITE_API_URL || 'http://localhost:8000' }}
+          VITE_API_URL: ${{ vars.VITE_API_URL || secrets.VITE_API_URL }}
         run: npm run build
       - name: Setup Pages
         uses: actions/configure-pages@v5

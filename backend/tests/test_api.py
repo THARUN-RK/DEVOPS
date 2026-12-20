@@ -60,6 +60,8 @@ def login_admin(client: TestClient) -> dict:
 
 
 def test_config_normalizers():
+    from app.core.config import Settings
+
     assert (
         normalize_database_url("postgres://user:pass@host:5432/db")
         == "postgresql+psycopg://user:pass@host:5432/db"
@@ -71,6 +73,14 @@ def test_config_normalizers():
     assert normalize_database_url("sqlite:///./local.db") == "sqlite:///./local.db"
     assert normalize_origin("https://tharun-rk.github.io/DEVOPS/") == "https://tharun-rk.github.io"
     assert "https://tharun-rk.github.io" in settings.allowed_origins
+
+    prod = Settings(
+        environment="production",
+        frontend_url="https://tharun-rk.github.io/DEVOPS/",
+        cors_origins="",
+    )
+    assert "https://tharun-rk.github.io" in prod.allowed_origins
+    assert all("localhost" not in o and "127.0.0.1" not in o for o in prod.allowed_origins)
 
 
 def test_health_and_metrics_endpoints(client: TestClient):

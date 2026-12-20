@@ -13,7 +13,7 @@ import {
   Sparkles,
   TrendingUp,
 } from 'lucide-react'
-import { api } from '../lib/api'
+import { API_URL, api, IS_API_CONFIGURED } from '../lib/api'
 import type { Scholarship } from '../lib/types'
 import { formatDate, formatINR, getDeadlineMeta } from '../lib/format'
 import { ScholarshipCard } from '../components/ScholarshipCard'
@@ -43,11 +43,15 @@ export function HomePage() {
   const [featured, setFeatured] = useState<Scholarship[]>([])
   const [deadlines, setDeadlines] = useState<Scholarship[]>([])
   const [totalCount, setTotalCount] = useState<number>(0)
-  const [apiOnline, setApiOnline] = useState<boolean | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [apiOnline, setApiOnline] = useState<boolean | null>(IS_API_CONFIGURED ? null : false)
+  const [loading, setLoading] = useState(IS_API_CONFIGURED)
   const [openFaq, setOpenFaq] = useState<number | null>(0)
+  const [retryCount, setRetryCount] = useState(0)
 
   useEffect(() => {
+    if (!IS_API_CONFIGURED) {
+      return
+    }
     let active = true
     Promise.allSettled([
       api.get<Scholarship[]>('/api/scholarships/featured'),
@@ -74,7 +78,7 @@ export function HomePage() {
     return () => {
       active = false
     }
-  }, [])
+  }, [retryCount])
 
   const handleSearch = (e: FormEvent) => {
     e.preventDefault()
@@ -231,15 +235,45 @@ export function HomePage() {
 
       {apiOnline === false && (
         <div className="mx-auto mt-6 max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
-            <p className="font-bold">Backend API is currently unreachable</p>
-            <p className="mt-1 text-amber-800">
-              ScholarConnect uses live PostgreSQL data via FastAPI (no fake responses). Configure{' '}
-              <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">
-                VITE_API_URL
-              </code>{' '}
-              to point to your running Render or local backend.
-            </p>
+          <div className="flex flex-col justify-between gap-4 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900 sm:flex-row sm:items-center">
+            <div>
+              {!IS_API_CONFIGURED ? (
+                <>
+                  <p className="font-bold">Backend API URL is not configured for production</p>
+                  <p className="mt-1 text-amber-800">
+                    Set the GitHub repository variable{' '}
+                    <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">
+                      VITE_API_URL
+                    </code>{' '}
+                    (under <strong>Settings → Secrets and variables → Actions → Variables</strong>)
+                    to your live Render backend URL, then re-run{' '}
+                    <strong>Deploy Frontend to GitHub Pages</strong>.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="font-bold">Unable to reach backend API ({API_URL})</p>
+                  <p className="mt-1 text-amber-800">
+                    ScholarConnect uses live PostgreSQL data via FastAPI (no fake responses). If
+                    your backend is hosted on Render free tier, it may be waking up from sleep
+                    (30–60 seconds).
+                  </p>
+                </>
+              )}
+            </div>
+            {IS_API_CONFIGURED && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true)
+                  setApiOnline(null)
+                  setRetryCount((c) => c + 1)
+                }}
+                className="shrink-0 rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-amber-700"
+              >
+                Retry Connection
+              </button>
+            )}
           </div>
         </div>
       )}

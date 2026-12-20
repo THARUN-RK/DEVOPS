@@ -54,7 +54,7 @@ jobs:
         working-directory: frontend
         env:
           VITE_BASE_PATH: /DEVOPS/
-          VITE_API_URL: ${{ vars.VITE_API_URL || 'http://localhost:8000' }}
+          VITE_API_URL: ${{ vars.VITE_API_URL || secrets.VITE_API_URL || '' }}
         run: npm run build
 
   docker:
