@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: scholarconnect-api
+    runtime: docker
+    dockerContext: ./backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    plan: free
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: scholarconnect-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ENVIRONMENT
+        value: production
+      - key: FRONTEND_URL
+        value: https://tharun-rk.github.io
+      - key: CORS_ORIGINS
+        value: https://tharun-rk.github.io
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "1440"
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+
+databases:
+  - name: scholarconnect-db
+    databaseName: scholarconnect
+    plan: free

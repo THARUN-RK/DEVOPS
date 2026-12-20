@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>ScholarConnect</title>
+    <script>
+      // Redirect direct subpath hits on GitHub Pages into the HashRouter app
+      var path = window.location.pathname;
+      var base = '/DEVOPS/';
+      var rest = path.startsWith(base) ? path.slice(base.length) : '';
+      window.location.replace(base + '#/' + rest + window.location.search);
+    </script>
+  </head>
+  <body></body>
+</html>
